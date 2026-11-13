@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-13 — 關閉視窗後程序殘留的已知問題（commit: `Note that the Windows app can linger after its window closes`）
+- 目的：v1.1.0 實機測試時發現，關閉視窗後 `FunscriptGen.exe` 偶爾仍在執行；使用者決定先發布 v1.1.0，之後再修。
+- 修改：README（中英）與 Windows 版說明（中英）加上已知問題與因應方式（在工作管理員結束）；PLAN 記錄觀察到的現象與修正計畫。程式沒有改。
+- 驗證：`uv run pytest` 通過。
+
 ## v1.1.0 — 2026-11-13
 - Windows 版直接讀取本機檔案：「產生」「批次」「預覽」都可以拖放或選取檔案，不必上傳；改用 PyInstaller 建置，檔案少很多、視窗先顯示載入頁。視窗、對話框與拖放已在 Windows 實機上確認。
 - 多軸腳本：預覽可以載入每軸一個檔案或一個檔案含多軸的腳本；新增「工具」分頁做合併與分割。

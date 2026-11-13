@@ -29,7 +29,8 @@ Double-click FunscriptGen.exe.
 - Scripts are kept in data\out\<time>\ by default. To save them beside the video (a .funscript with the video's
   name), tick "Also save the script beside the video" under "Output files" in the Settings tab.
   A script of the same name beside the video that this program did not make is never overwritten.
-- Closing the window ends the program.
+- Closing the window ends the program. Now and then FunscriptGen.exe stays in the Task Manager after the window is
+  closed (being looked into); end it there before starting the program again.
 
 
 Command line
