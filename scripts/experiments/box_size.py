@@ -1,7 +1,8 @@
 """Offline: does the penis box size (and size ratios) follow the manual script with a stable sign? (dev+test only)
 
 Also simulates flipping scenes by size, and compares distance with size by how much both boxes move.
-usage: uv run python scripts/experiments/box_size.py [RUN_DIR]  (a run dir with NAME.analysis.pkl and NAME.funscript)
+usage: uv run python scripts/experiments/box_size.py [RUN_DIR [CLIPS]]  (a run dir with NAME.analysis.pkl and NAME.funscript;
+CLIPS: groups or clips, by default dev,test; never the held-out groups)
 """
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ from funscript_gen.tracking.parts import _detrend, penis_vulva_distance
 RUN = Path(sys.argv[1] if len(sys.argv) > 1 else "out/runs/pscan-new/user")
 man = validate.load_manifest()
 rows = []
-for c in validate.clips(man, "dev,test"):
+for c in validate.clips(man, sys.argv[2] if len(sys.argv) > 2 else "dev,test"):
     pkl = RUN / f"{c.name}.analysis.pkl"
     if not pkl.exists():
         continue

@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-14 — 準確度審視：改進方向寫進 PLAN（commit: `Review where accuracy can still improve, with five offline checks`）
+- 目的：使用者要求重新審視如何增強辨識、提高準確率，並把方向寫進 PLAN。
+- 修改：PLAN 新增「準確度審視：辨識與準確率的改進方向（2026-11-14）」（失分的拆解、評分分層 V、量測 M、方向 S 與建議順序），「已放棄的方案」加 4 項、開發紀錄記完整數字；DEVELOPMENT 的已知問題加兩點。新增離線檢查 `scripts/experiments/appearance_signal.py`、`scene_links.py`、`cut_phase.py`，`box_size.py` 可指定素材。主程式沒有改。
+- 驗證：`uv run pytest` 通過；沒有跑驗證分數（輸出不變）、沒有碰保留組。主要發現：dev2 光流量不到的 36 個長鏡頭中 26 個是人工腳本沒有跟著畫面（占人工轉折點 12%，做不到），還補得回來的是方向（12%）與 10 個「畫面裡有、但沒量到」的鏡頭（6%）。
+
 ## 2026-11-13 — 關閉視窗後程序殘留的已知問題（commit: `Note that the Windows app can linger after its window closes`）
 - 目的：v1.1.0 實機測試時發現，關閉視窗後 `FunscriptGen.exe` 偶爾仍在執行；使用者決定先發布 v1.1.0，之後再修。
 - 修改：README（中英）與 Windows 版說明（中英）加上已知問題與因應方式（在工作管理員結束）；PLAN 記錄觀察到的現象與修正計畫。程式沒有改。
