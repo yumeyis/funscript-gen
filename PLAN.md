@@ -262,7 +262,7 @@
 
 - **發布後的後續（2026-11-06 v1.0.0 已發布）**：(1) 程式碼簽章憑證（目前 README 說明 SmartScreen 怎麼放行，先不買）；(2) exe 圖示（目前用預設圖示）。
 - **Pillow 的安全警告（2026-11-06 發現，使用者決定等上游）**：Dependabot 對 Pillow 12.3.0 有 41 個警告（5 critical），修正版 13.0.0，但 gradio 6.31.0（目前最新）要求 `pillow<13`，無法升級。風險評估：這些漏洞要用 Pillow 開啟惡意圖檔（TIFF、PDF、GIF、JPEG 等）才會觸發；本程式只在 `tracking/parts.py` 對自己解碼出的畫面（numpy 陣列）用 Pillow，Web UI 只接受影片，不開啟外來的圖檔。不用 override 強制 Pillow 13：會蓋過 gradio 的上限，Windows 版的 `uv pip install -r`（`--require-hashes`）也要改，gradio 在未測過的組合上可能出錯。警告保持開啟；gradio 放寬上限後 Dependabot 會開 PR，照一般的相依更新驗證後合併。
-- **Windows 版關閉視窗後程序偶爾殘留（2026-11-13 發現，v1.1.0 的已知問題，使用者決定之後修）**：實機測試時，`c6a7a48` 建置的視窗 08:41:48 開啟、08:43:26 關閉（`app.log` 記下 `Cancel 0 running task(s), timeout graceful shutdown exceeded`），之後 `FunscriptGen.exe` 一直留著，到使用者約 09:00 用工作管理員結束為止。rc5 建置在 08:16 也記下同樣的訊息，但那次程序有正常結束，所以這則訊息不是原因。推測是 `app.run` 結束後，Python 在等仍在執行的非背景執行緒（分析的 ThreadPoolExecutor、pywebview 的執行緒等）；紀錄中沒有執行緒的堆疊，無法確定。計畫：關閉視窗後加看門狗，10 秒內程序沒結束就用 `faulthandler.dump_traceback(all_threads=True)` 把堆疊寫進 `app.log`、停掉自己啟動的 Ollama（`ollama_setup.stop_started`），再 `os._exit`。之後出 PATCH 版（v1.1.1）。關閉前在做什麼（是否有工作在跑、剛取消、剛開過對話框）還在等使用者回覆。
+- **Windows 版關閉視窗後程序偶爾殘留（2026-11-13 發現，v1.1.0 的已知問題，使用者決定之後修）**：實機測試時，`c6a7a48` 建置的視窗 08:41:48 開啟、08:43:26 關閉（`app.log` 記下 `Cancel 0 running task(s), timeout graceful shutdown exceeded`），之後 `FunscriptGen.exe` 一直留著，到使用者約 09:00 用工作管理員結束為止。rc5 建置在 08:16 也記下同樣的訊息，但那次程序有正常結束，所以這則訊息不是原因。推測是 `app.run` 結束後，Python 在等仍在執行的非背景執行緒（分析的 ThreadPoolExecutor、pywebview 的執行緒等）；紀錄中沒有執行緒的堆疊，無法確定。計畫：關閉視窗後加看門狗，10 秒內程序沒結束就用 `faulthandler.dump_traceback(all_threads=True)` 把堆疊寫進 `app.log`、停掉自己啟動的 Ollama（`ollama_setup.stop_started`），再 `os._exit`。之後出 PATCH 版（v1.1.1）。使用者回覆：關閉前沒有工作在跑、沒有剛取消、也沒有剛開過對話框，所以卡住的不是執行中的分析；較可能是閒置時仍存活的執行緒（pywebview／WebView2、Gradio 或之前用過的執行緒池），要靠看門狗的堆疊確認。
 - **Windows 版沒有 WebView2 時的路徑（2026-11-05；視窗本身 2026-11-13 已在實機確認）**：沒有 WebView2 時改開瀏覽器並出現主控台視窗，要移除 WebView2 才能測，testhost 不能改軟體，所以未驗證。
 
 - **多語言的後續（2026-11-05）**：英文譯文請母語者校對；其他語言（譯者放進 `lang/` 的檔案）沒有實際測過；切換語言時已載入的預覽播放器與有資料的表格標題不更新（要重新產生才換）；手動反轉備註（`pipe.manual_flip`）目前以當前語言字串寫入 `plan.note` 比對，換語言後再切換反轉時舊語言字串不會被消掉，可改為顯示時依 `plan.flipped` 動態附加。
@@ -279,7 +279,7 @@
 
 ## 開發紀錄（最近）
 
-- [x] **發布 v1.1.0（2026-11-13）**：`Release v1.1.0`（`1878701`）的 CI 6 個 job 全部成功後打標籤，`windows.yml` 建置 `FunscriptGen-1.1.0-win64.zip`，補上中英文說明後由使用者確認發布。發布前發現「關閉視窗後程序偶爾殘留」（見尚未完成的後續工作），使用者決定先發布、之後修。v1.1.0rc5 的草稿沒有發布（內容都在 v1.1.0 裡）。清理 testhost 時，我沒有先確認程序是否還在執行就刪除測試資料夾，刪掉了殘留程序的部分檔案；以後刪除前要先檢查 `Get-Process`。
+- [x] **發布 v1.1.0（2026-11-13）**：`Release v1.1.0`（`1878701`）的 CI 6 個 job 全部成功後打標籤，`windows.yml` 建置 `FunscriptGen-1.1.0-win64.zip`，補上中英文說明後由使用者確認發布。發布前發現「關閉視窗後程序偶爾殘留」（見尚未完成的後續工作），使用者決定先發布、之後修。v1.1.0rc5 的草稿 Release 已刪除（內容都在 v1.1.0 裡；標籤留著，規則不允許刪除）。清理 testhost 時，我沒有先確認程序是否還在執行就刪除測試資料夾，刪掉了殘留程序的部分檔案；以後刪除前要先檢查 `Get-Process`。
 
 - [x] **Windows 桌面版實機確認（2026-11-13，C2）**
   - 做法：rc5 建置（之後換成含「依內容判斷同一支影片」的 `c6a7a48`，由 `windows.yml` 手動觸發建置）放到 testhost 的 `C:\Lab\funscript-gen\winapp-test\`，連同合成的測試素材（中文加空白的路徑、帶 90° 旋轉資訊的影片、批次資料夾、多軸的合併與分割檔）與檢查清單。SSH 沒有桌面工作階段，視窗由使用者在桌面上操作。
