@@ -8,7 +8,7 @@ usage: uv run python scripts/experiments/knn_circularity.py   (edit APP: the row
 import json, sys
 import numpy as np
 sys.path.insert(0, "scripts/experiments")
-from appearance_signal import components, knn_oracle, detrend, lag_corr, FPS, SIDE
+from appearance_signal import components, knn_oracle, detrend, FPS, SIDE
 from funscript_gen.validate import clips, load_manifest
 from funscript_gen.video.decoder import iter_frames
 import cv2
