@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-14 — S1 原因分類：方向錯的鏡頭缺的是對象端（commit: `Classify why wrong-direction scenes lack a penis anchor`）
+- 目的：準確度審視的 S1：dev2 方向錯的鏡頭中，原先不知道「沒偵測到陰莖」是偵測器的問題還是畫面的問題。
+- 修改：新增 `scripts/experiments/penis_miss_causes.py`；PLAN 記錄分類結果並更新 S1。主程式沒有改。
+- 驗證：沒有跑驗證分數（輸出不變）。40 個方向錯的鏡頭（334 秒）：陰莖本來就看得到的 13 個（56%，缺對象端），門檻或召回率問題 4 個（12%），整段沒有陰莖信心的 23 個（32%，中位 2 秒，S01 為主）。多部位偵測的微調需要使用者決定。
+
 ## 2026-11-14 — M1／M2 查證：不做（commit: `Record that knn_out cannot choose among candidate signals`）
 - 目的：準確度審視建議的下一步 M1（動作把握指標）、M2（在候選訊號中挑）先用 8 個樣本鏡頭離線查證。
 - 修改：新增 `scripts/experiments/knn_circularity.py`；PLAN 把 M1／M2 改為不做並記原因。主程式沒有改。
