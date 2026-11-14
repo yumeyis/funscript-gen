@@ -479,3 +479,32 @@ def test_preview_of_a_multi_axis_script_with_local_paths(tmp_path, monkeypatch):
     with pytest.raises(gr.Error, match="找不到 funscript"):
         monkeypatch.setattr(ui, "LOCAL_FILES", True)
         ui.preview_files(str(video), str(main), "", False, 30.0, str(tmp_path / "gone.roll.funscript"))
+
+
+def test_the_exit_watchdog_dumps_the_threads_and_ends_a_program_that_hangs(tmp_path, monkeypatch):
+    from funscript_gen import app, ollama_setup
+
+    stopped, ended = [], threading.Event()
+    monkeypatch.setattr(ollama_setup, "stop_started", lambda: stopped.append(True))
+    log = (tmp_path / "app.log").open("w", encoding="utf-8")
+    monkeypatch.setattr(sys, "stderr", log)
+    codes = []
+    app.exit_watchdog(0.05, force_exit=lambda code: (codes.append(code), ended.set()))
+    assert ended.wait(5)
+    log.close()
+    text = (tmp_path / "app.log").read_text(encoding="utf-8")
+    assert "did not end" in text and "Thread 0x" in text  # faulthandler's stack of every thread
+    assert stopped == [True] and codes == [0]
+
+
+def test_the_exit_watchdog_does_not_keep_a_program_that_ends_in_time_waiting():
+    code = "from funscript_gen import app; app.exit_watchdog(60)"
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=30)  # a daemon thread: Python does not wait for it
+
+
+def test_the_exit_watchdog_ends_a_real_process_stuck_on_a_thread(tmp_path):
+    code = ("import threading, time; from funscript_gen import app\n"
+            "threading.Thread(target=lambda: time.sleep(600)).start()  # not a daemon: Python would wait for it\n"
+            "app.exit_watchdog(1)\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "did not end" in r.stderr and "<lambda>" in r.stderr  # the stuck thread's frame

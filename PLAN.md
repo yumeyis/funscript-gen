@@ -314,7 +314,7 @@
 
 - **發布後的後續（2026-11-06 v1.0.0 已發布）**：(1) 程式碼簽章憑證（目前 README 說明 SmartScreen 怎麼放行，先不買）；(2) exe 圖示（目前用預設圖示）。
 - **Pillow 的安全警告（2026-11-06 發現，使用者決定等上游）**：Dependabot 對 Pillow 12.3.0 有 41 個警告（5 critical），修正版 13.0.0，但 gradio 6.31.0（目前最新）要求 `pillow<13`，無法升級。風險評估：這些漏洞要用 Pillow 開啟惡意圖檔（TIFF、PDF、GIF、JPEG 等）才會觸發；本程式只在 `tracking/parts.py` 對自己解碼出的畫面（numpy 陣列）用 Pillow，Web UI 只接受影片，不開啟外來的圖檔。不用 override 強制 Pillow 13：會蓋過 gradio 的上限，Windows 版的 `uv pip install -r`（`--require-hashes`）也要改，gradio 在未測過的組合上可能出錯。警告保持開啟；gradio 放寬上限後 Dependabot 會開 PR，照一般的相依更新驗證後合併。
-- **Windows 版關閉視窗後程序偶爾殘留（2026-11-13 發現，v1.1.0 的已知問題，使用者決定之後修）**：實機測試時，`c6a7a48` 建置的視窗 08:41:48 開啟、08:43:26 關閉（`app.log` 記下 `Cancel 0 running task(s), timeout graceful shutdown exceeded`），之後 `FunscriptGen.exe` 一直留著，到使用者約 09:00 用工作管理員結束為止。rc5 建置在 08:16 也記下同樣的訊息，但那次程序有正常結束，所以這則訊息不是原因。推測是 `app.run` 結束後，Python 在等仍在執行的非背景執行緒（分析的 ThreadPoolExecutor、pywebview 的執行緒等）；紀錄中沒有執行緒的堆疊，無法確定。計畫：關閉視窗後加看門狗，10 秒內程序沒結束就用 `faulthandler.dump_traceback(all_threads=True)` 把堆疊寫進 `app.log`、停掉自己啟動的 Ollama（`ollama_setup.stop_started`），再 `os._exit`。之後出 PATCH 版（v1.1.1）。使用者回覆：關閉前沒有工作在跑、沒有剛取消、也沒有剛開過對話框，所以卡住的不是執行中的分析；較可能是閒置時仍存活的執行緒（pywebview／WebView2、Gradio 或之前用過的執行緒池），要靠看門狗的堆疊確認。
+- **Windows 版關閉視窗後程序偶爾殘留（2026-11-13 發現；2026-11-14 加了看門狗，原因與效果在 Windows 上未驗證）**：v1.1.0 實機測試時，`c6a7a48` 建置的視窗關閉後 `FunscriptGen.exe` 一直留著約 17 分鐘（`app.log` 的 `Cancel 0 running task(s), timeout graceful shutdown exceeded` 在正常結束的 rc5 也出現，不是原因）。使用者回覆關閉前沒有工作在跑，所以不是執行中的分析。看門狗已加（見開發紀錄 2026-11-14），發布 v1.1.1 後在實機關閉視窗幾次：若 `app.log` 出現 `the program did not end` 就有堆疊可以查原因，若沒有再出現就當作已解決並移除這一項與 README 的已知問題。
 - **Windows 版沒有 WebView2 時的路徑（2026-11-05；視窗本身 2026-11-13 已在實機確認）**：沒有 WebView2 時改開瀏覽器並出現主控台視窗，要移除 WebView2 才能測，testhost 不能改軟體，所以未驗證。
 
 - **多語言的後續（2026-11-05）**：英文譯文請母語者校對；其他語言（譯者放進 `lang/` 的檔案）沒有實際測過；切換語言時已載入的預覽播放器與有資料的表格標題不更新（要重新產生才換）；手動反轉備註（`pipe.manual_flip`）目前以當前語言字串寫入 `plan.note` 比對，換語言後再切換反轉時舊語言字串不會被消掉，可改為顯示時依 `plan.flipped` 動態附加。
@@ -330,6 +330,12 @@
 - **批次處理與預覽編輯器擴充（2026-11-05 整理）**：批次產生一次一支依序處理，`webui` 只能上傳、不能指定伺服器上的資料夾（桌面模式 `app` 可以，見 2026-11-05）；CLI `batch` 的 `--save-analysis`（2026-11-12 已做）；預覽播放器的幅度、頂點／底點與「上下顛倒」都可以只作用在框選的點（2026-11-12 起），但整個鏡頭的「反轉」按鈕與鏡頭表的反轉仍以鏡頭為單位。
 
 ## 開發紀錄（最近）
+
+- [x] **關閉視窗後的看門狗（2026-11-14，上面「尚未完成的後續工作」的修正計畫；不動輸出）**
+  - `app.exit_watchdog()`：`run` 結束時（所有模式，`finally` 中，在停伺服器之後）啟動一條 daemon 執行緒，`EXIT_TIMEOUT_S`（10 秒）後程序還在，就把所有執行緒的堆疊用 `faulthandler.dump_traceback` 寫進 `app.log`（標題 `--- the program did not end …`）、呼叫 `ollama_setup.stop_started()`（自己啟動的 Ollama 不留下）、再 `os._exit(0)`。程序在時限內自己結束時它不做任何事（daemon，不拖住結束）。
+  - 測試（`tests/test_app.py`）：停止函式與堆疊被呼叫（時限縮短、`force_exit` 換成記錄）；正常結束的程序不被拖住；真的用一個不是 daemon 的睡眠執行緒卡住的子程序會在 1 秒後被結束，`stderr` 有該執行緒的堆疊。
+  - **未驗證**：還不知道真正卡住的是什麼，所以不知道看門狗是否會在實機出現（它是安全網，不是修正原因）；Windows 上 `faulthandler` 寫進 `app.log` 的行為只在 Linux 測過。程序強制結束時，Gradio 的暫存檔與 WebView2 的子程序是否乾淨也未確認（WebView2 的子程序會隨父程序結束）。
+  - 版本：PATCH（不改介面）。
 
 - [x] **準確度審視：五個離線檢查，量出剩下的失分有多少做得到（2026-11-14，使用者要求；沒有改主程式，沒有跑驗證分數，沒有碰保留組）**
   - 結果與方向寫在上面的「準確度審視：辨識與準確率的改進方向（2026-11-14）」；這裡記做法與完整數字。資料都是 `out/runs/full-1112` 的 default（dev 13、test 11、dev2 22 段），新增 3 個腳本在 `scripts/experiments/`，`box_size.py` 加了選素材的參數。

@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import faulthandler
 import html
 import importlib.util
 import json
+import os
 import socket
 import sys
 import threading
@@ -32,6 +34,7 @@ from funscript_gen.paths import cache_dir, data_home, settings_file
 HOST = "127.0.0.1"
 PREFERRED_PORT = 7860
 TITLE = "funscript-gen"
+EXIT_TIMEOUT_S = 10.0  # after the window closed: how long a program that does not end by itself is given
 START_TIMEOUT_S = 120.0  # the first start of a fresh copy imports everything from cold files
 # The language remembered by the web UI (webui.DEFAULT_LAST_FILE, webui.LANG_KEY), read here without importing it.
 LAST_FORM_NAME = ".webui-last.json"
@@ -115,6 +118,32 @@ def stop_server(server, thread) -> None:
     ui._cancel.set()  # a running job stops at its next progress update
     server.should_exit = True
     thread.join(timeout=10)
+
+
+def exit_watchdog(timeout: float = EXIT_TIMEOUT_S, force_exit=os._exit) -> threading.Thread:
+    """Make sure that the program ends: if it is still running `timeout` seconds from now (a thread that is not a daemon
+    keeps Python waiting after the window closed; v1.1.0 sometimes stayed in the task manager), write every thread's
+    stack to the log, stop the Ollama this program started, and end the process. The watchdog is a daemon thread, so
+    it does nothing when the program ends in time."""
+
+    def watch() -> None:
+        time.sleep(timeout)
+        print(f"--- the program did not end {timeout:g} s after the window closed; threads:", file=sys.stderr, flush=True)
+        try:
+            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+        except (AttributeError, OSError, ValueError):  # no stderr, or not a real file
+            pass
+        try:
+            from funscript_gen import ollama_setup
+
+            ollama_setup.stop_started()
+        except Exception:  # noqa: BLE001 - the process ends either way
+            traceback.print_exc()
+        force_exit(0)
+
+    thread = threading.Thread(target=watch, name="exit-watchdog", daemon=True)
+    thread.start()
+    return thread
 
 
 def file_picker(window):
@@ -283,6 +312,7 @@ def run(ui_kind: str = "window", port: int | None = None) -> None:
         pass
     finally:
         startup.stop()
+        exit_watchdog()
 
 
 def main(argv: list[str] | None = None) -> None:

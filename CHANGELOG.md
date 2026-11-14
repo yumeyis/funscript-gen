@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-14 — 關閉視窗後的看門狗（commit: `End the app within 10 seconds of the window closing`）
+- 目的：v1.1.0 的 Windows 版關閉視窗後 `FunscriptGen.exe` 偶爾留在背景；原因不明，先加安全網並留下診斷資料。
+- 修改：`app.py` 新增 `exit_watchdog()`，程式結束流程開始後 10 秒仍未結束就把所有執行緒的堆疊寫進 `app.log`、停掉自己啟動的 Ollama、強制結束；`tests/test_app.py` 加 3 個測試（含真的被非 daemon 執行緒卡住的子程序）。輸出不變。
+- 驗證：`uv run pytest` 451 項通過；Windows 實機尚未確認（待 v1.1.1）。屬 PATCH 級。
+
 ## 2026-11-14 — 準確度審視：改進方向寫進 PLAN（commit: `Review where accuracy can still improve, with five offline checks`）
 - 目的：使用者要求重新審視如何增強辨識、提高準確率，並把方向寫進 PLAN。
 - 修改：PLAN 新增「準確度審視：辨識與準確率的改進方向（2026-11-14）」（失分的拆解、評分分層 V、量測 M、方向 S 與建議順序），「已放棄的方案」加 4 項、開發紀錄記完整數字；DEVELOPMENT 的已知問題加兩點。新增離線檢查 `scripts/experiments/appearance_signal.py`、`scene_links.py`、`cut_phase.py`，`box_size.py` 可指定素材。主程式沒有改。
