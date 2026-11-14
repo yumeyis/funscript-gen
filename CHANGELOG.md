@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-14 — dev2 的落差集中在少數來源系列（commit: `Show that the dev2 gap sits in a few source series`）
+- 目的：使用者要求繼續研究改進；先量清楚 dev2 對 dev 的落差是不是每個來源都差一點。
+- 修改：新增 `scripts/experiments/source_gap.py`；PLAN 記錄結果。主程式沒有改。
+- 驗證：沒有跑驗證分數（輸出不變）。dev2 22 段中約 10 段 F1 0.80–1.00；拿掉 U01、S01、Q01 後平均 0.694 → 0.753（dev 0.887）；方向正確鏡頭漏掉的轉折點 62% 來自 Q01。沒有新的改進方向。
+
 ## 2026-11-14 — S1 原因分類：方向錯的鏡頭缺的是對象端（commit: `Classify why wrong-direction scenes lack a penis anchor`）
 - 目的：準確度審視的 S1：dev2 方向錯的鏡頭中，原先不知道「沒偵測到陰莖」是偵測器的問題還是畫面的問題。
 - 修改：新增 `scripts/experiments/penis_miss_causes.py`；PLAN 記錄分類結果並更新 S1。主程式沒有改。
