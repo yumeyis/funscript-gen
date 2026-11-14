@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-14 — M1／M2 查證：不做（commit: `Record that knn_out cannot choose among candidate signals`）
+- 目的：準確度審視建議的下一步 M1（動作把握指標）、M2（在候選訊號中挑）先用 8 個樣本鏡頭離線查證。
+- 修改：新增 `scripts/experiments/knn_circularity.py`；PLAN 把 M1／M2 改為不做並記原因。主程式沒有改。
+- 驗證：沒有跑驗證分數（輸出不變）。畫面的主成分是畫面的函數，`knn_out` 高是必然，準則循環；光流在 8 個樣本中有 5 個 `knn_out` 也高卻量不到，M1 只標得出 3 個。
+
 ## 2026-11-14 — 驗證加上「畫面可決定」的分層（commit: `Score only the scenes the picture can decide, as F1d`）
 - 目的：準確度審視的 V1：人工腳本不跟著畫面的鏡頭讓分數失真，先把評分分層，之後的修改才能在「做得到的鏡頭」上比較。
 - 修改：新增 `decidable.py`（鄰近畫面神諭，結果存 `out/decidable/`）；`validate` 多算 `f1_dec`／`dec_n`／`dec_s`，報表多 `F1d` 欄；`tests/test_decidable.py`；`scripts/experiments/knn_resolution.py` 確認縮圖大小不影響神諭（128 px 下決定不了的鏡頭仍是 0% ≥ 0.5）。輸出不變（dev 13 段逐點相同）。
