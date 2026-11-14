@@ -209,9 +209,12 @@ def _outside_points(ref: Funscript, spans: list[tuple[float, float]]) -> np.ndar
     return np.array([t for t in t0 if not any(a <= t < b for a, b in spans)])
 
 
-def score(reference: Path, output: Path, debug: Path | None = None, ignore_low_flow: bool = False) -> dict:
+def score(reference: Path, output: Path, debug: Path | None = None, ignore_low_flow: bool = False,
+          video: Path | None = None) -> dict:
     """Scores of `output` against the hand-made `reference`. `f1` skips the stretches in `ignore_spans` when
-    `ignore_low_flow` (needs the debug data); `f1_noign` is the same without skipping, `f1_raw` the all-points measure until 2026-11-05."""
+    `ignore_low_flow` (needs the debug data); `f1_noign` is the same without skipping, `f1_raw` the all-points measure until 2026-11-05.
+    With the `video`, `f1_dec` is the F1 without the scenes the script is not a function of the picture in
+    (decidable.py), `dec_s` the seconds left out and `dec_n` the scenes judged."""
     ref, pred = Funscript.load(reference), Funscript.load(output)
     scenes_raw = json.loads(debug.read_text(encoding="utf-8"))["scenes"] if debug is not None and debug.exists() else None
     spans = ignore_spans(scenes_raw) if scenes_raw is not None and ignore_low_flow else []
@@ -230,7 +233,24 @@ def score(reference: Path, output: Path, debug: Path | None = None, ignore_low_f
         scenes = scene_scores(ref, pred, scenes_raw)
         up = compare(ref, upright(pred, scenes), ignore=spans)
         out |= direction_tally(scenes) | review_cost(scenes) | {"f1_upright": up.f1, "r_upright": up.correlation, "scenes": scenes}
+        if video is not None:
+            out |= _decidable_scores(ref, pred, reference, video, scenes_raw, spans)
     return _clean(out)
+
+
+def _decidable_scores(ref: Funscript, pred: Funscript, reference: Path, video: Path, scenes_raw: list[dict],
+                      spans: list[tuple[float, float]]) -> dict:
+    """`f1_dec`: the F1 without the scenes where the script is not a function of the picture (the correlation is of the
+    whole scripts, so it has no such version)."""
+    from funscript_gen import decidable
+
+    oracles = decidable.scene_oracles(video, reference, scenes_raw)
+    left_out = decidable.undecidable_spans(scenes_raw, oracles)
+    out = {"dec_n": len(oracles), "dec_s": sum(b - a for a, b in left_out) / 1000}
+    all_spans = spans + left_out
+    if left_out and not len(_outside_points(ref, all_spans)):  # nothing left to judge
+        return out | {"f1_dec": None}
+    return out | {"f1_dec": compare(ref, pred, ignore=all_spans).f1}
 
 
 def upright(pred: Funscript, scenes: list[dict]) -> Funscript:
@@ -426,7 +446,7 @@ def run_validation(
         else:
             try:
                 value = score(clip.reference, out, out.with_suffix(".debug.json"),
-                              clip.name in manifest.get("ignore_low_flow", [])) | {"seconds": seconds}
+                              clip.name in manifest.get("ignore_low_flow", []), clip.video) | {"seconds": seconds}
             except Exception as e:  # noqa: BLE001 - recorded, the other jobs go on
                 value = {"error": f"scoring failed: {e}", "seconds": seconds}
         run.record(cfg, args[cfg] + extra_args, clip.name, value)
@@ -447,10 +467,12 @@ def run_validation(
 
 # --- Reports --------------------------------------------------------------------------------------------------------
 
-METRICS = ("f1", "f1_strokes", "r100", "r500", "f1_upright", "r_upright")
+METRICS = ("f1", "f1_strokes", "r100", "r500", "f1_upright", "r_upright", "f1_dec")
 # r: the correlation within +-100 ms (evaluate.LAG_MS); r500: within +-500 ms, as recorded before 2026-10-31;
 # F1u, ru: F1 and r with every scene turned the right way up (see upright), not in results before 2026-11-03
-HEADS = {"f1": "F1", "f1_strokes": "F1s", "r100": "r", "r500": "r500", "f1_upright": "F1u", "r_upright": "ru"}
+# F1d: F1 without the scenes the script is not a function of the picture in (decidable.py), not before 2026-11-14
+HEADS = {"f1": "F1", "f1_strokes": "F1s", "r100": "r", "r500": "r500", "f1_upright": "F1u", "r_upright": "ru",
+         "f1_dec": "F1d"}
 # Results written before 2026-10-31 named them "corr_100" and "corr" (then the headline was the +-500 ms one).
 _OLD_NAMES = {"corr_100": "r100", "corr": "r500"}
 

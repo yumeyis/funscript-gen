@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-14 — 驗證加上「畫面可決定」的分層（commit: `Score only the scenes the picture can decide, as F1d`）
+- 目的：準確度審視的 V1：人工腳本不跟著畫面的鏡頭讓分數失真，先把評分分層，之後的修改才能在「做得到的鏡頭」上比較。
+- 修改：新增 `decidable.py`（鄰近畫面神諭，結果存 `out/decidable/`）；`validate` 多算 `f1_dec`／`dec_n`／`dec_s`，報表多 `F1d` 欄；`tests/test_decidable.py`；`scripts/experiments/knn_resolution.py` 確認縮圖大小不影響神諭（128 px 下決定不了的鏡頭仍是 0% ≥ 0.5）。輸出不變（dev 13 段逐點相同）。
+- 驗證：`uv run pytest` 456 項通過；`F1d` 對 `F1`：dev 0.898／0.887、dev2 0.704／0.694、test 0.737／0.794。dev2 與 dev 的差距排除後幾乎不變，所以沒見過的來源上的落差不能用「人工腳本不跟畫面」解釋掉。屬 MINOR 以下的工具變更（不改使用者介面，下次發布併入 PATCH／MINOR 由使用者決定）。
+
 ## 2026-11-14 — 關閉視窗後的看門狗（commit: `End the app within 10 seconds of the window closing`）
 - 目的：v1.1.0 的 Windows 版關閉視窗後 `FunscriptGen.exe` 偶爾留在背景；原因不明，先加安全網並留下診斷資料。
 - 修改：`app.py` 新增 `exit_watchdog()`，程式結束流程開始後 10 秒仍未結束就把所有執行緒的堆疊寫進 `app.log`、停掉自己啟動的 Ollama、強制結束；`tests/test_app.py` 加 3 個測試（含真的被非 daemon 執行緒卡住的子程序）。輸出不變。
