@@ -25,6 +25,13 @@ holdout = ["A08", "C02", "C03", "D04", "D05", "M01", "N01"]
 dev2 = ["A09", "C04", "C05", "Q01", "S01", "U01", "W01", "Y01", "AA01", "AC01", "AE01", "AG01", "AI01", "AK01", "AM01", "AO01", "AQ01", "AS01", "AU01", "AU02", "AU03", "AW01"]
 holdout2 = ["B05", "B06", "P01", "P02", "P03", "R01", "T01", "V01", "X01", "Z01", "AB01", "AD01", "AF01", "AF02", "AF03", "AH01", "AH02", "AJ01", "AL01", "AN01", "AP01", "AR01", "AR02", "AT01", "AV01"]
 
+# Added 2026-11-14: 161 more clips (24 new source series plus more clips of 18 known ones) after 30 duplicates were removed by hash.
+# Split before any score was looked at: a clip of a series already in dev, test or dev2 goes to dev3 (may be worked on), a clip of a series
+# only in holdout or holdout2 goes to holdout3, and the new series alternate in alphabetical order of their file prefix. holdout3 is for
+# confirming at the end only (like holdout and holdout2). Neither is in default_clips.
+dev3 = ["AX01", "B07", "B08", "B09", "B10", "B11", "B12", "B13", "B14", "B15", "B16", "B17", "B18", "B19", "H03", "H04", "AZ01", "C06", "C07", "C08", "C09", "C10", "C11", "C12", "C13", "BC01", "BC02", "BC03", "D06", "D07", "D08", "D09", "D10", "D11", "D12", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "L02", "I02", "BE01", "BE02", "AE02", "AE03", "AE04", "AE05", "AE06", "AE07", "AE08", "AE09", "AE10", "AE11", "AE12", "AE13", "AE14", "AE15", "AE16", "AE17", "AE18", "BG01", "BG02", "BG03", "BI01", "O02", "K02", "K03", "K04", "K05", "K06", "K07", "K08", "K09", "K10", "K11", "BM01", "BM02", "BO01", "BQ01", "BQ02", "BQ03", "BQ04", "BQ05", "A10", "A11", "A12", "A13", "A14", "A15", "A16", "A17", "A18", "A19", "A20", "A21", "AQ02", "AQ03", "AQ04", "BS01", "BS02", "BS03", "BS04", "BS05", "BS06", "BS07", "BS08", "BS09", "BU01", "BU02", "BU03", "BU04", "BU05", "BU06", "BW01", "BW02", "BW03", "BW04", "E03", "E04", "E05", "E06", "E07", "E08", "E09", "E10", "E11", "E12", "E13", "E14", "E15", "E16", "J02"]
+holdout3 = ["AY01", "AY02", "AY03", "AY04", "AY05", "AY06", "AY07", "AY08", "AY09", "R02", "BB01", "BB02", "BB03", "M02", "M03", "M04", "BD01", "BD02", "BF01", "BH01", "BK01", "BK02", "N02", "N03", "N04", "N05", "N06", "N07", "N08", "N09", "N10", "N11", "N12", "BL01", "BN01", "BP01", "BP02", "BP03", "BR01", "BT01", "BV01", "AV02", "AV03", "AV04", "AV05", "AV06"]
+
 # Notes on single clips, for reading their scores.
 [notes]
 F01 = "the script was guessed from the sound; the motion on screen is tiny, so it says little about picture changes"

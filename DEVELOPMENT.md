@@ -117,10 +117,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\smoke-test
 | `holdout` | 2026-11-01 加入的 7 段 | 只在修改完成、要確認時跑；不得依它的分數選擇規則、門檻或設定 |
 | `dev2` | 22 段：2026-11-07 新增的 47 段（34 個沒調過規則的來源系列）中依來源系列分出的一半 | 可以用來調整 |
 | `holdout2` | 25 段：另一半 | 規則與 `holdout` 相同，只在最後確認 |
+| `dev3` | 138 段：2026-11-14 新增的 161 段（24 個新來源系列，加上 18 個已知系列的更多素材；30 段與既有影片雜湊相同，已刪除）中，屬於 dev／test／dev2 系列的素材，加上依檔名前綴字母順序輪流分配的一半新系列 | 可以用來調整；分組在看任何分數之前決定 |
+| `holdout3` | 46 段：只有 holdout／holdout2 的系列的新素材，加上另一半新系列 | 規則與 `holdout` 相同，只在最後確認 |
 
-跑到 `holdout`／`holdout2` 的素材時（包括 `--replay`），`validate` 會在 `holdout-log.md`（提交的檔案，只有代號）加一筆：日期、執行名稱、素材、`--purpose` 寫的目的；`--resume` 同一個執行不重複記。每看一次保留組的分數就洩漏一點，次數要看得見，新增素材時優先補保留組。2026-11-12 以前的使用沒有記錄（見 PLAN）。
+跑到 `holdout`／`holdout2`／`holdout3` 的素材時（包括 `--replay`），`validate` 會在 `holdout-log.md`（提交的檔案，只有代號）加一筆：日期、執行名稱、素材、`--purpose` 寫的目的；`--resume` 同一個執行不重複記。每看一次保留組的分數就洩漏一點，次數要看得見，新增素材時優先補保留組。2026-11-12 以前的使用沒有記錄（見 PLAN）。
 
-不加 `--clips` 時只跑 dev、test（`default_clips`）；`--clips holdout`、`dev2`、`holdout2` 各跑該組，`all` 跑全部。
+不加 `--clips` 時只跑 dev、test（`default_clips`）；`--clips holdout`、`dev2`、`holdout2`、`dev3`、`holdout3` 各跑該組，`all` 跑全部。
 
 ```bash
 uv run funscript-gen validate base -c default -c user                    # 產生並評分，結果在 out/runs/base/

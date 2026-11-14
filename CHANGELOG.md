@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-14 — 新增 161 段素材並分組 dev3／holdout3（commit: `Add dev3 and holdout3 validation groups for 161 new clips`）
+- 目的：`valid/` 新增 191 段影片，先去重再編碼命名並分組，之後可以拿來驗證。
+- 修改：`validation.toml` 新增 `dev3`（138 段）與 `holdout3`（46 段）；DEVELOPMENT、PLAN 記錄分組規則。刪除 30 段雜湊相同的影片，其餘改名（對照在私人的 `deidentify.local.toml`）。主程式沒有改。
+- 驗證：`uv run pytest` 459 項通過；沒有跑驗證分數。
+
 ## 2026-11-14 — dev2 的落差集中在少數來源系列（commit: `Show that the dev2 gap sits in a few source series`）
 - 目的：使用者要求繼續研究改進；先量清楚 dev2 對 dev 的落差是不是每個來源都差一點。
 - 修改：新增 `scripts/experiments/source_gap.py`；PLAN 記錄結果。主程式沒有改。
