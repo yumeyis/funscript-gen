@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-16 — 試光流場的撞擊相位（commit: `Try the flow field's impact phase as a direction cue`）
+- 目的：設計審視的 N3：撞擊聲的視覺版（接觸後周圍的肉晃動）能不能提供方向線索。
+- 修改：新增 `scripts/experiments/flow_impact.py`；PLAN 記錄結果並把 N3 移到已放棄的方案；主程式沒有改。
+- 驗證：168 個有節奏、方向明確的鏡頭（方向錯 14 個），三種視覺包絡線的 AUC 0.45–0.57，聲音的同一個量 0.787；視覺上沒有一致的相位，不採用。
+
 ## 2026-11-16 — 試賽璐珞循環的位置圖（commit: `Try loop closure on looped animation`）
 - 目的：設計審視的 N2：動漫重複同幾張畫，把相似的兩幀當成位置相等的約束，取代光流積分加去趨勢，看能不能量到更多。
 - 修改：新增 `scripts/experiments/loop_closure.py`；PLAN 記錄結果並把 N2 移到已放棄的方案；主程式沒有改。
