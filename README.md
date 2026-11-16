@@ -54,6 +54,7 @@ The motion in the picture first has to be assigned "which way is the push in". T
 | Bridging scene cuts | On by default: when the next scene does not continue the previous scene's rhythm at a cut, one repeat of the previous scene's motion is added so the cut does not stall or jerk (`--no-bridge` turns it off) |
 | Keep the height of slow motion (experimental) | `--scene-center`: in scenes without a clear rhythm, slow large strokes also keep their height |
 | Output settings | Output range (e.g. 40–90), stroke multiplier, maximum speed, minimum stroke size |
+| Pitch and surge axes | Off by default: `--pitch` (R2) and `--surge` (L1) also write `<name>.pitch.funscript` and `<name>.surge.funscript` (`--axes-merged` puts them into the same file). The two axes are derived from the stroke (position = 50 − gain × stroke; `--axes-follow same` for the same direction), not measured from the picture; sway, roll and twist are not generated. Hand-made multi-axis scripts mostly do this, but the gain and direction differ by author, so it does not make the stroke more accurate, and an axis is only as right as the stroke's direction |
 
 ### Other
 
@@ -251,6 +252,9 @@ uv run funscript-gen generate video.mp4 --range-low 40 --range-high 90 --debug
 # Keep the rests at turning points, and add points on slower long strokes
 uv run funscript-gen generate video.mp4 --dwell --curve
 
+# Also write the pitch and surge axes derived from the stroke (video.pitch.funscript, video.surge.funscript)
+uv run funscript-gen generate video.mp4 --pitch --surge
+
 # Turn off the direction checks from part boxes and stroke speed (faster; the part detection adds about half the time on the CPU)
 uv run funscript-gen generate video.mp4 --no-part-sign --no-asym-sign
 
@@ -322,6 +326,10 @@ uv run funscript-gen lang list
 | `--curve` / `--curve-after-ms` / `--curve-tol` | off / 600 / 5 | Add points on long strokes |
 | `--bridge/--no-bridge` | on | Copy one stroke of the previous scene when the rhythm does not continue at a cut |
 | `--scene-center/--no-scene-center` | off | Experimental: scenes without a clear rhythm are placed by the whole scene's range |
+| `--pitch/--no-pitch`, `--pitch-gain` | off / 0.5 | Also write a pitch axis (R2): 50 − gain × stroke, derived from the stroke |
+| `--surge/--no-surge`, `--surge-gain` | off / 0.35 | Also write a surge axis (L1), made the same way |
+| `--axes-follow` | opposite | How these axes go against the stroke: `opposite` or `same` |
+| `--axes-merged/--no-axes-merged` | off | Put the extra axes into the main file's `axes` instead of separate files |
 | `--fps` / `--scene-threshold` | 30 / 30 | Analysis frame rate; scene cut sensitivity (lower cuts more easily) |
 | `--flow-width` | 480 | The picture width of the optical flow computation (160–480); a portrait video narrower than this is not enlarged |
 | `--flow-workers` / `--ai-workers` | half the CPU cores / 8 from `.env` | Optical flow jobs at the same time (each up to 5 s, the output does not change) / AI requests sent at once |
@@ -361,7 +369,7 @@ The CLI messages, the web UI, the desktop app and the preview player come in Tra
 - **Each scene (or 20 s chunk) uses one fixed analysis region**: when the subject moves a lot or the camera pans, the subject may leave the region. The preview shows the region analysed in each scene.
 - **Optical flow cannot follow pictures without texture** (a plain background); large plain areas in animation may have a similar problem (not verified).
 - **Full strokes are set by the big motions of the whole video**: when the whole video has only small motion, use `--gain` to make it smaller.
-- **Only a single main axis is output**, not a multi-axis script.
+- **Only pitch and surge can be derived from the stroke** (`--pitch`, `--surge`): sway, roll, twist and the other axes are not output, and a derived axis is only as right as the stroke's direction.
 - **Scene splitting only detects hard cuts**; fades and dissolves may not be detected, and a long shot's chunk boundaries may have fewer actions.
 
 **AI**

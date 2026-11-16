@@ -213,7 +213,7 @@ def build() -> gr.Blocks:
                             flip_btn = ui(gr.Button, value=L("web.flip"), size="sm", scale=0)
                             save_btn = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0)
                             flip_msg = ui(gr.Markdown, value=L("web.gen.flip_help"))
-                        output_file = ui(gr.File, label=L("web.output_funscript"))
+                        output_file = ui(gr.File, label=L("web.output_funscript"), file_count="multiple")
                         summary = gr.Markdown()
                         plot = ui(gr.Plot, label=L("web.gen.plot"))
                         scenes = ui(gr.Dataframe,

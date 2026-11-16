@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Literal
 
+from funscript_gen.axes import derive_axes, save_script
 from funscript_gen.devices import DeviceError
 from funscript_gen.pipeline import PipelineOptions, PipelineResult, generate
 from funscript_gen.pipeline import save_analysis as save
@@ -93,7 +94,7 @@ def run_batch(
                 progress = (lambda phase, t_ms, k=k: on_progress(k, phase, t_ms)) if on_progress else None
                 result = generate(item.video, opts, progress=progress)
                 item.output.parent.mkdir(parents=True, exist_ok=True)
-                result.funscript.save(item.output)
+                save_script(result.funscript, derive_axes(result.funscript, result.plans, opts), item.output, opts.axes_merged)
                 if save_analysis and result.analysis is not None:
                     save(result.analysis, item.output.with_suffix(".analysis.pkl"))
                 item.status = "done"

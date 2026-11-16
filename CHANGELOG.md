@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-16 — 由行程推算俯仰與前後軸（commit: `Add pitch and surge axes derived from the stroke`）
+- 目的：使用者要求多軸腳本的產生；研究（8 段附一檔多軸人工腳本的素材）發現人工腳本的俯仰（R2）與前後（L1）多半是行程的相反縮小複本，擺動、側傾、扭轉幾乎一直在 50，畫面線索（光流、部位框）都不比行程本身更能解釋任何軸。
+- 修改：新增 `axes.py`、`--pitch`／`--surge`（倍率 0.5／0.35，預設關）、`--axes-follow opposite|same`、`--axes-merged`；CLI 與 Web UI 存腳本的地方都一併寫軸（Web UI 的下載框改成多檔）；新增 `tests/test_axes.py`、`scripts/experiments/multiaxis_cues.py`（`fit`、`eval` 重現研究的數字）；不採用的方法記在 PLAN 的已放棄的方案。
+- 驗證：行程輸出不變（`--replay` 46／46 段逐點相同，F1 0.771）。這不是準確度的提升：以 MAE 量，沒有任何推算的軸比固定 50 好（俯仰 16.95 對 12.58），軸也只和行程的方向一樣可靠。
+
 ## 2026-11-16 — 試 Butterworth 高通去趨勢（commit: `Try a Butterworth high-pass as the flow detrend`）
 - 目的：設計審視的 R3：3 秒移動平均去趨勢在約 0.48 Hz 放大 22%，換成零相位高通看有沒有好處。
 - 修改：只有 PLAN 的紀錄與已放棄的方案；主程式沒有改（試作用程式碼副本完整重跑，已還原）。

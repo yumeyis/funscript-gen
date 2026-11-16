@@ -1,0 +1,180 @@
+"""The axes derived from the stroke (pitch, surge): the formula, the range and rest scenes, the files written."""
+
+import json
+
+import pytest
+from typer.testing import CliRunner
+
+from funscript_gen import multiaxis
+from funscript_gen.axes import axis_path, coupled, derive_axes, enabled, output_files, save_script
+from funscript_gen.export.funscript import Action, Funscript
+from funscript_gen.options import BY_NAME, UI_OPTIONS, OptionError, build, defaults, resolve, values_of
+from funscript_gen.pipeline import PipelineOptions, ScenePlan
+from funscript_gen.video.scenes import Scene
+
+
+def _script() -> Funscript:
+    return Funscript([Action(0, 0), Action(500, 100), Action(1000, 50), Action(1500, 20)],
+                     metadata={"creator": "funscript-gen test", "title": "clip"})
+
+
+def test_the_opposite_axis_is_fifty_minus_gain_times_the_stroke():
+    out = coupled(_script().actions, 0.5, "opposite", 0, 100)
+    assert [(a.at, a.pos) for a in out] == [(0, 50), (500, 0), (1000, 25), (1500, 40)]
+
+
+def test_the_same_axis_follows_the_stroke_around_the_middle():
+    out = coupled(_script().actions, 0.5, "same", 0, 100)
+    assert [(a.at, a.pos) for a in out] == [(0, 25), (500, 75), (1000, 50), (1500, 35)]
+    with pytest.raises(ValueError):
+        coupled(_script().actions, 0.5, "sideways", 0, 100)
+
+
+def test_positions_are_taken_within_the_output_range_and_clamped():
+    acts = [Action(0, 20), Action(100, 80), Action(200, 35)]  # the stroke was written into 20..80
+    assert [a.pos for a in coupled(acts, 1.0, "opposite", 20, 80)] == [50, 0, 25]
+    assert [a.pos for a in coupled([Action(0, 0), Action(1, 100)], 1.0, "same", 20, 80)] == [0, 100]  # outside: clamped
+    assert [a.pos for a in coupled(acts, 0.35, "opposite", 20, 80)] == [50, 15, 41]
+
+
+def test_rest_scenes_are_neutral():
+    acts = [Action(0, 100), Action(999, 100), Action(1000, 100), Action(1500, 0)]
+    out = coupled(acts, 0.5, "opposite", 0, 100, [(0, 1000)])
+    assert [a.pos for a in out] == [50, 50, 0, 50]  # the stroke at 100 would be 0; at 0 it would be 50
+
+
+def _plans() -> list[ScenePlan]:
+    return [ScenePlan(Scene(0, 0, 1000), rest=True), ScenePlan(Scene(1, 1000, 2000))]
+
+
+def test_derive_axes_makes_the_enabled_axes_in_axis_order():
+    script = _script()
+    assert derive_axes(script, _plans(), PipelineOptions()) == {}
+    opts = PipelineOptions(pitch=True, surge=True, pitch_gain=0.5, surge_gain=0.35)
+    axes = derive_axes(script, _plans(), opts)
+    assert list(axes) == ["L1", "R2"]  # surge before pitch
+    assert [(a.at, a.pos) for a in axes["R2"].actions] == [(0, 50), (500, 50), (1000, 25), (1500, 40)]  # 0..1000 rests
+    assert [a.pos for a in axes["L1"].actions] == [50, 50, 32, 43]
+    assert axes["R2"].metadata == script.metadata and axes["R2"].range == script.range
+    assert enabled(PipelineOptions(pitch=True)) == [("R2", 0.5)]
+    assert list(derive_axes(script, _plans(), PipelineOptions(surge=True, axes_follow="same"))) == ["L1"]
+
+
+def test_without_axes_the_main_file_is_what_funscript_save_writes(tmp_path):
+    script = _script()
+    script.save(tmp_path / "old.funscript")
+    assert save_script(script, {}, tmp_path / "new.funscript") == [tmp_path / "new.funscript"]
+    assert (tmp_path / "new.funscript").read_bytes() == (tmp_path / "old.funscript").read_bytes()
+    assert save_script(script, {}, tmp_path / "m.funscript", merged=True) == [tmp_path / "m.funscript"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["m.funscript", "new.funscript", "old.funscript"]
+
+
+def test_separate_files_are_named_by_the_axis_suffix(tmp_path):
+    script = _script()
+    axes = derive_axes(script, [], PipelineOptions(pitch=True, surge=True))
+    out = tmp_path / "video.funscript"
+    paths = save_script(script, axes, out)
+    assert [p.name for p in paths] == ["video.funscript", "video.surge.funscript", "video.pitch.funscript"]
+    assert axis_path(out, "R2") == tmp_path / "video.pitch.funscript"
+    assert output_files(out, PipelineOptions(pitch=True)) == [out, tmp_path / "video.pitch.funscript"]
+    assert output_files(out, PipelineOptions(pitch=True, axes_merged=True)) == [out]
+    assert Funscript.load(out).actions == script.normalized().actions  # the main file is untouched
+    assert Funscript.load(paths[2]).actions == axes["R2"].actions
+    plan = multiaxis.classify(paths)  # the axis files are read back as one script
+    assert plan.kind == "merge" and not plan.problems
+    assert list(plan.sets[0].axes) == ["L1", "R2"] and plan.sets[0].name == "video"
+
+
+def test_a_merged_file_is_read_back_by_multiaxis(tmp_path):
+    script = _script()
+    axes = derive_axes(script, [], PipelineOptions(pitch=True, surge=True))
+    out = tmp_path / "video.funscript"
+    assert save_script(script, axes, out, merged=True) == [out]
+    assert [p.name for p in tmp_path.iterdir()] == ["video.funscript"]
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert [a["id"] for a in data["axes"]] == ["L1", "R2"] and data["metadata"]["title"] == "clip"
+    assert data["actions"] == [{"at": a.at, "pos": a.pos} for a in script.actions]
+    plan = multiaxis.classify([out])
+    assert plan.kind == "split" and not plan.problems
+    s = plan.sets[0]
+    assert s.axes["R2"] == [{"at": a.at, "pos": a.pos} for a in axes["R2"].actions]
+    main, others = s.funscripts()
+    assert main.actions == script.normalized().actions and others["L1"].actions == axes["L1"].actions
+
+
+def test_the_options_build_and_round_trip():
+    assert (BY_NAME["pitch_gain"].default, BY_NAME["surge_gain"].default) == (0.5, 0.35)
+    opts = build(resolve({"pitch": True, "pitch_gain": 0.4, "axes_follow": "same", "axes_merged": True}))
+    assert opts.pitch and not opts.surge and opts.pitch_gain == 0.4 and opts.axes_follow == "same" and opts.axes_merged
+    back = values_of(opts)
+    assert back["pitch"] and back["pitch_gain"] == 0.4 and back["axes_follow"] == "same" and back["axes_merged"]
+    assert {"pitch", "pitch_gain", "surge", "surge_gain", "axes_follow", "axes_merged"} <= {o.name for o in UI_OPTIONS}
+    assert not defaults()["pitch"] and not defaults()["surge"] and defaults()["axes_follow"] == "opposite"
+    for bad in ({"pitch_gain": 0}, {"surge_gain": 1.5}, {"axes_follow": "up"}):
+        with pytest.raises(OptionError):
+            build(resolve(bad))
+
+
+def test_render_writes_the_axes_beside_the_script(tmp_path):
+    from test_synthetic import synthetic_clip
+
+    from funscript_gen.cli import app
+    from funscript_gen.pipeline import generate, save_analysis
+
+    synthetic_clip(tmp_path / "syn.mp4")
+    result = generate(tmp_path / "syn.mp4", PipelineOptions(use_ai=False, flow_workers=2))
+    save_analysis(result.analysis, tmp_path / "syn.analysis.pkl")
+    out = tmp_path / "syn.funscript"
+
+    r = CliRunner().invoke(app, ["render", str(tmp_path / "syn.analysis.pkl"), "-o", str(out), "--no-part-sign"])
+    assert r.exit_code == 0, r.output
+    assert sorted(p.name for p in tmp_path.glob("*.funscript")) == ["syn.funscript"]  # off: only the stroke
+    stroke = Funscript.load(out)
+
+    r = CliRunner().invoke(app, ["render", str(tmp_path / "syn.analysis.pkl"), "-o", str(out), "--no-part-sign",
+                                 "--pitch", "--surge", "--surge-gain", "0.2"])
+    assert r.exit_code == 0, r.output
+    assert sorted(p.name for p in tmp_path.glob("*.funscript")) == ["syn.funscript", "syn.pitch.funscript", "syn.surge.funscript"]
+    assert Funscript.load(out).actions == stroke.actions  # the stroke does not change
+    pitch = Funscript.load(tmp_path / "syn.pitch.funscript")
+    assert [a.at for a in pitch.actions] == [a.at for a in stroke.actions]
+    assert [a.pos for a in pitch.actions] == [round(max(0, min(100, 50 - 0.5 * a.pos))) for a in stroke.actions]
+    assert multiaxis.classify([out, tmp_path / "syn.pitch.funscript", tmp_path / "syn.surge.funscript"]).kind == "merge"
+
+    r = CliRunner().invoke(app, ["render", str(tmp_path / "syn.analysis.pkl"), "-o", str(tmp_path / "m.funscript"),
+                                 "--no-part-sign", "--pitch", "--axes-merged"])
+    assert r.exit_code == 0, r.output
+    assert multiaxis.classify([tmp_path / "m.funscript"]).kind == "split"
+    assert not (tmp_path / "m.pitch.funscript").exists()
+
+
+def test_the_web_ui_writes_and_offers_the_axes(tmp_path, monkeypatch):
+    from test_app import _form
+    from test_parallel import _clip
+
+    from funscript_gen import webui as ui
+
+    monkeypatch.setattr(ui, "OUTPUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(ui, "_cleanup_file", tmp_path / "cleanup.json")
+    monkeypatch.setattr(ui, "LOCAL_FILES", True)
+    monkeypatch.setattr(ui, "_last_file", tmp_path / "last.json")
+    video = tmp_path / "videos" / "clip.mp4"
+    video.parent.mkdir()
+    _clip(video, seconds=3.0)
+    ui.output_store().set_beside_video(True)
+    form = dict(zip(ui.FORM_NAMES, _form(ui))) | {"pitch": True}
+    values = [form[n] for n in ui.FORM_NAMES]
+    out = ui.run(None, str(video), None, None, *values, progress=lambda *a, **k: None)
+    files, job = out[0], out[-2]
+    assert [p.rsplit("/", 1)[-1] for p in files] == ["clip.funscript", "clip.pitch.funscript"]
+    assert (tmp_path / "videos" / "clip.pitch.funscript").exists() and "R2" in out[4]  # beside the video; in the player
+    ui.flip_scene(job, job.result.plans[0].scene.index)  # the axis is derived from the script as it is saved
+    pitch = Funscript.load(job.out_path.with_name("clip.pitch.funscript"))
+    stroke = Funscript.load(job.out_path)
+    assert [a.pos for a in pitch.actions] == [round(max(0, min(100, 50 - 0.5 * a.pos))) for a in stroke.actions]
+    assert Funscript.load(tmp_path / "videos" / "clip.pitch.funscript").actions == pitch.actions
+    assert not (tmp_path / "videos" / "clip.surge.funscript").exists()
+
+    Funscript([Action(0, 50)], metadata={"creator": "by hand"}).save(tmp_path / "videos" / "clip.pitch.funscript")
+    ui.flip_scene(job, job.result.plans[0].scene.index)  # a hand-made axis file beside the video is left alone
+    assert Funscript.load(tmp_path / "videos" / "clip.pitch.funscript").metadata["creator"] == "by hand"

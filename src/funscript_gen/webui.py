@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import gradio as gr
 
+from funscript_gen.axes import axis_path, derive_axes, output_files, save_script
 from funscript_gen.batch import VIDEO_SUFFIXES
 from funscript_gen.devices import DeviceError
 from funscript_gen.devices import check as check_devices
@@ -1088,14 +1089,26 @@ class Job:
         return [(p.scene.start_ms, p.scene.index, p.flipped) for p in self.result.plans]
 
 
+def save_job(job: Job) -> tuple[list[Path], dict[str, Funscript]]:
+    """Write the job's current script and the axes derived from it to its output (and its copy beside the video);
+    returns the files of the output and the axes. A copy beside the video never replaces an axis file funscript-gen
+    did not make."""
+    script = job.result.funscript
+    axes = derive_axes(script, job.result.plans, job.opts)
+    merged = job.opts.axes_merged
+    written = save_script(script, axes, job.out_path, merged)
+    if job.copy_to is not None:
+        save_script(script, axes if merged else {a: f for a, f in axes.items() if replaceable(axis_path(job.copy_to, a))},
+                    job.copy_to, merged)
+    return written, axes
+
+
 def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
     """(output file, summary, plot, scene table, player) for the job's current script."""
     from funscript_gen.report import plot_result, possibly_inverted, scene_headers, scene_rows, unsure_scenes
 
     script = job.result.funscript
-    script.save(job.out_path)
-    if job.copy_to is not None:
-        script.save(job.copy_to)
+    written, axes = save_job(job)
     lines = [t("web.run.actions", n=len(script.actions)) + job.lines[0], *job.lines[1:]]
     suspects = possibly_inverted(job.result)
     if suspects:
@@ -1119,8 +1132,8 @@ def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
                        wiggle=format(WIGGLE, ".0f"), f1_clean=format(w.f1, ".2f")))
     fig = plot_result(job.result, job.reference)
     player = preview(job.video, script, job.reference, job.scene_list(), start_ms, play, suspects,
-                     scene_regions(job.result.plans), unsure=unsure)
-    return (str(job.out_path), "\n\n".join(lines), fig,
+                     scene_regions(job.result.plans), axes=axes, unsure=unsure)
+    return ([str(p) for p in written], "\n\n".join(lines), fig,
             gr.update(value=scene_rows(job.result), headers=scene_headers()), player)
 
 
@@ -1322,7 +1335,7 @@ def run(video_path, local_path, reference_file, previous, *values, progress=None
     out_dir = OUTPUT_DIR / time.strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{stem}.funscript"
-    result.funscript.save(out_path)
+    save_script(result.funscript, derive_axes(result.funscript, result.plans, opts), out_path, opts.axes_merged)
     output_store().purge_expired()  # never removes out_dir: it was just written
 
     reference = None
@@ -1403,7 +1416,7 @@ def run_batch_ui(files, local_paths, *values, progress=None):
     jobs: dict[str, Job] = {}
 
     def outputs(note: str = ""):
-        files_out = [str(i.output) for i in items if i.status == "done"]
+        files_out = [str(p) for i in items if i.status == "done" for p in output_files(i.output, opts)]
         return (gr.update(value=batch_rows(items), headers=batch_columns()), files_out or None,
                 note or batch_summary(items, out_dir), jobs, gr.update(choices=list(jobs), value=None))
 
@@ -1430,10 +1443,11 @@ def run_batch_ui(files, local_paths, *values, progress=None):
         if item.status == "done":
             lines = run_lines(item.result, item.seconds)
             copy_to = beside_copy(item.video, lines) if item.video in local else None
+            job = Job(item.video, item.result, opts, item.output, None, lines, copy_to=copy_to,
+                      local=item.video in local)
             if copy_to is not None:
-                item.result.funscript.save(copy_to)
-            jobs[batch_label(k, item)] = Job(item.video, item.result, opts, item.output, None, lines,
-                                             copy_to=copy_to, local=item.video in local)
+                save_job(job)
+            jobs[batch_label(k, item)] = job
         if item.status == "failed":
             item.error = t("web.err.failed", e=item.error)
         yield outputs(t("web.batch.progress_done", k=k + 1, n=n) if k + 1 < n and not _cancel.is_set() else "")

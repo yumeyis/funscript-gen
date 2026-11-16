@@ -228,6 +228,26 @@ OPTIONS: tuple[Opt, ...] = (
         help="Experimental: in scenes without a clear tempo, place the strokes around the whole scene's centre "
              "instead of a 4 s window's, so slow strokes keep their height",
         ui=True),
+    Opt("pitch", "bool", False, ("pitch",), group="output",
+        help="Also write a pitch axis (R2, <output>.pitch.funscript) derived from the stroke: 50 - gain * stroke. "
+             "Not measured from the picture; sway, roll and twist are not generated",
+        ui=True),
+    Opt("pitch_gain", "float", 0.5, ("pitch_gain",), valid=(0, 1, True, False), group="output", row="pitch",
+        show_if="pitch", slider=(0.1, 1, 0.05), help="--pitch: how far the axis moves per unit of the stroke (0..1)",
+        ui=True),
+    Opt("surge", "bool", False, ("surge",), group="output",
+        help="Also write a surge axis (L1, <output>.surge.funscript) derived from the stroke, like --pitch",
+        ui=True),
+    Opt("surge_gain", "float", 0.35, ("surge_gain",), valid=(0, 1, True, False), group="output", row="surge",
+        show_if="surge", slider=(0.1, 1, 0.05), help="--surge: how far the axis moves per unit of the stroke (0..1)",
+        ui=True),
+    Opt("axes_follow", "choice", "opposite", ("axes_follow",), group="output", control="segmented",
+        values=("opposite", "same"),
+        help="--pitch/--surge: opposite (the stroke goes up, the axis goes down; what most hand-made scripts do) | "
+             "same",
+        ui=True),
+    Opt("axes_merged", "bool", False, ("axes_merged",), group="output",
+        help="Write the axes into the funscript itself (an `axes` list) instead of one file per axis", ui=True),
     # --- 運算裝置 ---
     Opt("compute", "choice", "auto", ("compute",), stage="analysis", group="device", control="segmented",
         values=_COMPUTE,

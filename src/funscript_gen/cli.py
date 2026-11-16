@@ -124,8 +124,15 @@ def _check_devices(opts) -> None:
 
 def _report(result: PipelineResult, opts, output: Path, debug: bool) -> None:
     """Save the script and list what was done per scene (generate, render)."""
-    result.funscript.save(output)
+    from funscript_gen.axes import derive_axes, enabled, save_script
+
+    axes = derive_axes(result.funscript, result.plans, opts)
+    written = save_script(result.funscript, axes, output, opts.axes_merged)
     console.print(f"wrote [bold]{output}[/] — {len(result.funscript.actions)} actions, {len(result.plans)} scenes")
+    if axes:
+        gains = ", ".join(f"{axis} {gain:g}" for axis, gain in enabled(opts))
+        where = "in the same file" if opts.axes_merged else ", ".join(str(p) for p in written[1:])
+        console.print(f"  axes derived from the stroke, not measured from the picture ({opts.axes_follow}, gain {gains}): {where}")
     if result.ai_notice:
         console.print(f"[yellow]{result.ai_notice}[/]")
     if result.flow_device is not None:

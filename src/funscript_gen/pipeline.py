@@ -146,6 +146,19 @@ class PipelineOptions:
     ref_a: str | None = None
     ref_b: str | None = None
     invert: bool = False
+    # Other axes derived from the finished stroke (axes.py), written beside it by the callers that save a script.
+    # Not measured from the picture: in the 8 hand-made multi-axis scripts, pitch (R2) and surge (L1) are scaled
+    # copies of the stroke per section (coherence mostly 0.9-1.0), mostly opposite (50 - 0.33..0.6 * stroke for pitch,
+    # 50 - 0.21..0.52 * stroke for surge), some sections the same way; sway, roll and twist sit at 50 almost always.
+    # No picture cue (flow, part boxes) followed any axis better than the stroke, and measured by MAE no copy beats
+    # leaving the axis at 50 (authors differ in gain, offset and phase), so both are off; the gains are the median
+    # slopes of the opposite sections. "same" is 50 + gain * (stroke - 50). PLAN 2026-11-16.
+    pitch: bool = False
+    pitch_gain: float = 0.5
+    surge: bool = False
+    surge_gain: float = 0.35
+    axes_follow: str = "opposite"  # "opposite" | "same"
+    axes_merged: bool = False  # one file with all axes ("axes" key) instead of one file per axis
     scene_threshold: float = 30.0
     signal: SignalParams = field(default_factory=SignalParams)
 

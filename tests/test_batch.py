@@ -146,7 +146,7 @@ def test_web_ui_batch_fills_the_table_and_opens_a_result_in_the_generate_tab(tmp
     assert list(jobs) == pick["choices"] == ["1. a.mp4", "3. c.mp4"]
 
     out = ui.open_batch_job(jobs, "3. c.mp4")
-    assert out[0] == str(jobs["3. c.mp4"].out_path) and out[5] is jobs["3. c.mp4"]
+    assert out[0] == [str(jobs["3. c.mp4"].out_path)] and out[5] is jobs["3. c.mp4"]
     assert out[7] == files[2] and out[8] == "" and out[9].selected == "gen"
     with pytest.raises(gr.Error):
         ui.open_batch_job(jobs, None)

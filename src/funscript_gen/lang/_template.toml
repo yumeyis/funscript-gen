@@ -319,6 +319,42 @@ name = ""
 # zh-TW: 沒有明顯節奏的鏡頭，以整個鏡頭的範圍決定位置，而不是 4 秒內的範圍，讓慢速的大動作保留高低。
 # en: In scenes without a clear tempo, strokes are placed by the whole scene's range instead of a 4-second window's, so slow large strokes keep their height.
 "opt.scene_center.info" = ""
+# zh-TW: 同時輸出俯仰軸（pitch，R2）
+# en: Also write a pitch axis (R2)
+"opt.pitch.label" = ""
+# zh-TW: 由主軸（行程）推算：位置 = 50 − 倍率 × 行程，另存成 <影片名>.pitch.funscript。不是從畫面量出來的；擺動（sway）、側傾（roll）、扭轉（twist）不會產生。人工的多軸腳本多半把這兩軸做成行程的縮小複本，但倍率、中心與方向每位作者、每一段都不同，所以這只是常見的做法，不是準確度的提升。軸的方向只和行程的方向一樣可靠。
+# en: Derived from the main axis (the stroke): position = 50 − gain × stroke, saved as <video>.pitch.funscript. It is not measured from the picture; sway, roll and twist are not generated. Hand-made multi-axis scripts mostly make these two axes a smaller copy of the stroke, but the gain, centre and direction differ by author and by section, so this is a common way of doing it, not a gain in accuracy. The axis is only as right as the stroke's direction.
+"opt.pitch.info" = ""
+# zh-TW: 俯仰軸倍率（越大動得越多）
+# en: Pitch gain (higher moves more)
+"opt.pitch_gain.label" = ""
+# zh-TW: 同時輸出前後軸（surge，L1）
+# en: Also write a surge axis (L1)
+"opt.surge.label" = ""
+# zh-TW: 做法同俯仰軸：位置 = 50 − 倍率 × 行程，另存成 <影片名>.surge.funscript。由主軸推算，不是從畫面量出來的。
+# en: Made like the pitch axis: position = 50 − gain × stroke, saved as <video>.surge.funscript. Derived from the stroke, not measured from the picture.
+"opt.surge.info" = ""
+# zh-TW: 前後軸倍率（越大動得越多）
+# en: Surge gain (higher moves more)
+"opt.surge_gain.label" = ""
+# zh-TW: 多出來的軸與行程的關係
+# en: The extra axes against the stroke
+"opt.axes_follow.label" = ""
+# zh-TW: 相反：行程往上時軸往下（人工腳本最常見）；相同：同方向。
+# en: Opposite: the axis goes down while the stroke goes up (the most common in hand-made scripts); same: the same way.
+"opt.axes_follow.info" = ""
+# zh-TW: 相反
+# en: Opposite
+"opt.axes_follow.choice.opposite" = ""
+# zh-TW: 相同
+# en: Same
+"opt.axes_follow.choice.same" = ""
+# zh-TW: 多軸寫進同一個檔案
+# en: Write the axes into the same file
+"opt.axes_merged.label" = ""
+# zh-TW: 把多出來的軸放進主檔的 axes 欄位，不另存檔案；有些播放器只讀得到分開的檔案。
+# en: Puts the extra axes into the main file's axes list instead of separate files; some players only read separate files.
+"opt.axes_merged.info" = ""
 # zh-TW: 整體
 # en: Overall
 "opt.compute.label" = ""
@@ -588,8 +624,8 @@ name = ""
 # zh-TW: （<k>PageUp</k><k>PageDown</k>）
 # en: (<k>PageUp</k><k>PageDown</k>)
 "preview.scene_keys" = ""
-# zh-TW: 跳到下一個可能高低相反或方向沒有證據、還沒反轉的鏡頭（底色標示）並播放
-# en: Jump to the next scene that may be upside down or has no evidence for its direction, and is not flipped yet (shaded), and play it
+# zh-TW: 跳到下一個待確認的鏡頭並播放：先是可能高低相反的，再來是方向沒有證據的（底色標示；已反轉的不列入）
+# en: Jump to the next scene to check and play it: first the scenes that may be upside down, then those with no evidence for their direction (shaded; scenes already flipped are left out)
 "preview.nextcheck_title" = ""
 # zh-TW: 下一個待確認（<k>N</k>）
 # en: Next to check (<k>N</k>)
