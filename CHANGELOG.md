@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-16 — 試方向錯鏡頭的排序器（commit: `Try a learned ranker for wrong-direction scenes`）
+- 目的：設計審視的 N1：用學習的排序取代預覽的待確認順序，看能不能更早找到方向錯的鏡頭。
+- 修改：新增 `scripts/experiments/direction_ranker.py`；PLAN 記錄結果並把 N1 移到已放棄的方案；主程式沒有改。
+- 驗證：46 段（dev、test、dev2）48 個方向錯的鏡頭，前四分之一找到的：現行順序 18、排序器 17、隨機 13；沒有進步，不採用。
+
 ## 2026-11-16 — 量 F1 的飽和程度（commit: `Measure how far the F1 saturates at fast tempos`）
 - 目的：設計審視的 R1 說固定 ±150 ms 的配對在快節奏下會飽和，先用現有輸出量出多嚴重。
 - 修改：新增 `scripts/experiments/f1_saturation.py`；PLAN 的 R1 補上數字；評分與主程式沒有改。
