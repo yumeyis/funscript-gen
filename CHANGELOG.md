@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-16 — 設計審視：四個缺陷與四個新方向（commit: `Record the design review: four flaws and four new directions`）
+- 目的：使用者要求審視設計、提出改進與新的做法，先不實作；把結果留給之後的工作引用。
+- 修改：PLAN 新增「設計審視（2026-11-16）」一節（R1 F1 在快節奏下飽和、R2 AI 在沒見過的來源上沒有貢獻、R3 去趨勢的頻率響應、R4 待確認排序；N1–N4 四個新方向）與一筆開發紀錄；主程式沒有改。
+- 驗證：`uv run pytest` 通過；沒有跑實驗，各項的效果都未驗證。
+
 ## 2026-11-14 — 記錄 dev3 的不用 AI 基準（commit: `Record the no-AI baseline on dev3`）
 - 目的：dev3 的 138 段還沒有任何分數；vLLM 沒開，先用不需要 AI 的設定組跑一次，確認新素材都能處理並找出失分的型態。
 - 修改：PLAN 加一筆開發紀錄、DEVELOPMENT 加一行；主程式沒有改。
