@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-16 — 拆解 AI 各步驟的貢獻（commit: `Measure what each AI step adds on dev3`）
+- 目的：設計審視的 R2：AI 在沒見過的來源上沒有可量到的貢獻，逐項關掉 AI 步驟，看哪一步有用。
+- 修改：`validation.toml` 新增 `no-region-pick`、`no-stroke-range`、`no-rest-empty`、`ai-min` 四個設定組；新增 `scripts/experiments/ai_ablation.py`（成對比較與來源系列的 bootstrap 區間）；PLAN、DEVELOPMENT 記錄結果；主程式沒有改。
+- 驗證：dev3 取樣 46 段，F1 `--no-ai` 0.747、預設 0.771（+0.024 [+0.002, +0.051]，`F1u` +0.007 區間含 0）；貢獻在候選區域再確認，行程範圍辨識與略過沒有人的鏡頭關掉後差別在雜訊內；不改預設。
+
 ## 2026-11-16 — 試光流場的撞擊相位（commit: `Try the flow field's impact phase as a direction cue`）
 - 目的：設計審視的 N3：撞擊聲的視覺版（接觸後周圍的肉晃動）能不能提供方向線索。
 - 修改：新增 `scripts/experiments/flow_impact.py`；PLAN 記錄結果並把 N3 移到已放棄的方案；主程式沒有改。

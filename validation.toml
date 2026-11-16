@@ -50,6 +50,11 @@ user-cmp05 = ["--focus", "hybrid", "--dwell", "--curve", "--freq-limit", "2", "-
 user-cmp0 = ["--focus", "hybrid", "--dwell", "--curve", "--freq-limit", "2", "--freq-max", "3", "--contact-min-prob", "0"]
 user-noct = ["--focus", "hybrid", "--dwell", "--curve", "--freq-limit", "2", "--freq-max", "3", "--no-contact-pick"]
 user-general = ["--dwell", "--curve", "--freq-limit", "2", "--freq-max", "3"]
+# One AI step switched off at a time, and the scene analysis alone (2026-11-16, the review's R2).
+no-region-pick = ["--no-region-pick"]
+no-stroke-range = ["--no-stroke-range"]
+no-rest-empty = ["--no-rest-empty"]
+ai-min = ["--no-region-pick", "--no-stroke-range"]
 # Without the AI (whole picture, no rest scenes or stroke range): how much the vLLM adds.
 noai = ["--no-ai"]
 noai-user = ["--no-ai", "--dwell", "--curve", "--freq-limit", "2", "--freq-max", "3"]
