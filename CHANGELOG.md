@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-16 — 量 F1 的飽和程度（commit: `Measure how far the F1 saturates at fast tempos`）
+- 目的：設計審視的 R1 說固定 ±150 ms 的配對在快節奏下會飽和，先用現有輸出量出多嚴重。
+- 修改：新增 `scripts/experiments/f1_saturation.py`；PLAN 的 R1 補上數字；評分與主程式沒有改。
+- 驗證：46 段（dev、test、dev2）輸出上下顛倒後 F1 0.298（原本 0.772），快節奏下限約 0.33、慢節奏約 0.15；自適應容許誤差使顛倒的 F1 降到 0.176，但正確輸出也降 0.07。結論：真的但不嚴重，不改評分。
+
 ## 2026-11-16 — 設計審視：四個缺陷與四個新方向（commit: `Record the design review: four flaws and four new directions`）
 - 目的：使用者要求審視設計、提出改進與新的做法，先不實作；把結果留給之後的工作引用。
 - 修改：PLAN 新增「設計審視（2026-11-16）」一節（R1 F1 在快節奏下飽和、R2 AI 在沒見過的來源上沒有貢獻、R3 去趨勢的頻率響應、R4 待確認排序；N1–N4 四個新方向）與一筆開發紀錄；主程式沒有改。
