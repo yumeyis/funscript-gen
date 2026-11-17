@@ -96,6 +96,7 @@ body.editing #bar { cursor: ns-resize; }
     <span id="axistools" style="display:none">
       <button class="small" id="follow" title="@@preview.follow_title@@">@@preview.follow@@</button>
       <button class="small" id="neutral" title="@@preview.neutral_title@@">@@preview.neutral@@</button>
+      <button class="small" id="fillmain" title="@@preview.fillmain_title@@">@@preview.fillmain@@</button>
       <button class="small" id="relink" title="@@preview.relink_title@@" style="display:none">@@preview.relink@@</button></span>
     <span title="@@preview.scale_title@@">@@preview.scale@@
       <button class="small" id="scaledown">−</button><button class="small" id="scaleup">+</button>
@@ -129,6 +130,7 @@ body.editing #bar { cursor: ns-resize; }
     <span>@@preview.help.mirror@@</span>
     <span class="multi">@@preview.help.axes@@</span>
     <span class="multi">@@preview.help.axis_tools@@</span>
+    <span class="multi">@@preview.help.axis_snap@@</span>
     <span>@@preview.help.undo@@</span>
     <span>@@preview.help.save@@</span>
   </div>
@@ -260,7 +262,12 @@ function drawTimeline(t) {
   g.setLineDash([]);
   if (curId === MAIN) drawSeries(g, ref, t0, t1, x, y, css("--ref"), 1.2, false);
   else {  // the stroke as the faint guide of another axis
-    g.globalAlpha = .35; drawSeries(g, L0, t0, t1, x, y, css("--line"), 1.2, false); g.globalAlpha = 1;
+    g.globalAlpha = .35; drawSeries(g, L0, t0, t1, x, y, css("--line"), 1.2, false);
+    if (editing) {  // where new points go: the main axis's action times
+      g.globalAlpha = .22; g.strokeStyle = css("--line"); g.lineWidth = 1;
+      for (const a of L0) if (a.at >= t0 && a.at <= t1) { g.beginPath(); g.moveTo(x(a.at), 0); g.lineTo(x(a.at), h); g.stroke(); }
+    }
+    g.globalAlpha = 1;
   }
   drawSeries(g, acts, t0, t1, x, y, css(curId === MAIN ? "--line" : "--axis"), 2, true);
   if (editing && selected.size) {
@@ -438,8 +445,8 @@ function target() {
   acts.forEach((a, k) => { if (a.at >= t0 && a.at < t1) idx.push(k); });
   return { idx, key: "scene " + t0, sel: false };
 }
-function hit(e) {  // the action under the mouse (within 8 px) and the mouse in timeline terms
-  const r = tl.getBoundingClientRect(), G = geom(video.currentTime * 1000);
+function hit(e, t = video.currentTime * 1000) {  // the action under the mouse (within 8 px) and the mouse in timeline terms
+  const r = tl.getBoundingClientRect(), G = geom(t);
   const px = e.clientX - r.left, py = e.clientY - r.top;
   let best = -1, bd = 64;
   acts.forEach((a, k) => {
@@ -459,6 +466,39 @@ function moveLimits(idx) {
   });
   return [lo, hi];
 }
+// Another axis takes its new points at the main axis's action times (the axis stays simplified; the stroke's points are
+// only where an edit can anchor): the time nearest t among L0's, within lo..hi; null when there is none. `free` (Alt)
+// or an editing of the main axis itself leaves the time as it is.
+function snapTime(t, lo = -Infinity, hi = Infinity) {
+  t = Math.min(hi, Math.max(lo, t));
+  let a = 0, b = L0.length;
+  while (a < b) { const m = (a + b) >> 1; if (L0[m].at < t) a = m + 1; else b = m; }  // the first action at or after t
+  const left = a > 0 && L0[a - 1].at >= lo ? L0[a - 1].at : null, right = a < L0.length && L0[a].at <= hi ? L0[a].at : null;
+  return left === null ? right : right === null ? left : (t - left <= right - t ? left : right);
+}
+const snapping = free => curId !== MAIN && !free && L0.length > 0;
+// The move in time of a drag (dt from where it began): within its limits; a single action on another axis also snaps.
+function dragDt(d, dt, free) {
+  const at = d.base[0].at;
+  if (d.base.length === 1 && snapping(free)) {
+    const s = snapTime(at + dt, at + d.lim[0], at + d.lim[1]);
+    if (s !== null) return s - at;
+  }
+  return Math.min(d.lim[1], Math.max(d.lim[0], dt));
+}
+// A new action of the current axis at ms (with pos; null: the axis's own position there). On another axis the time
+// snaps to the stroke's; an action already there is selected instead. Returns whether one was added.
+function addAction(ms, pos, free) {
+  if (snapping(free)) { const s = snapTime(ms); if (s !== null) ms = s; }
+  if (ms < 0) return false;
+  const same = acts.find(a => a.at === ms);
+  if (same) { select(same); return false; }
+  snapshot();
+  let k = acts.findIndex(a => a.at > ms); if (k < 0) k = acts.length;
+  if (pos === null) { const p = posAt(acts, ms); pos = p === null ? 50 : Math.round(p); }
+  acts.splice(k, 0, { at: ms, pos }); select(acts[k]);
+  edited(); return true;
+}
 window.getEdits = () => {
   const out = {};
   for (const a of axisInfo) if (touched.has(a.id)) out[a.id] = a.actions.map(p => [p.at, p.pos]);
@@ -467,8 +507,10 @@ window.getEdits = () => {
 };
 editOn.addEventListener("change", () => setEditing(editOn.checked));
 tl.addEventListener("contextmenu", e => e.preventDefault());
+let clickT = 0;  // the playback time (s) before a click: the first click of a double-click seeks, the second must not read the moved timeline
 tl.addEventListener("mousedown", e => {
   held = false;
+  if (e.detail < 2) clickT = video.currentTime;
   if (e.button === 2) {  // right drag: scroll the timeline
     pan = { x: e.clientX, t: video.currentTime, play: !video.paused };
     video.pause(); tl.style.cursor = "grabbing"; return;
@@ -512,10 +554,10 @@ window.addEventListener("mousemove", e => {
   }
   if (band) { const h = hit(e); band.ms1 = h.ms; band.pos1 = h.pos; return; }
   if (!drag) return;
-  const h = hit(e), { base, idx, lim } = drag;
+  const h = hit(e), { base, idx } = drag;
   if (!drag.moved) { snapshot(); drag.moved = true; }
   const lo = Math.min(...base.map(a => a.pos)), hi = Math.max(...base.map(a => a.pos));
-  const dt = Math.min(lim[1], Math.max(lim[0], h.ms - drag.ms)), dp = Math.min(100 - hi, Math.max(-lo, h.pos - drag.pos));
+  const dt = dragDt(drag, h.ms - drag.ms, e.altKey), dp = Math.min(100 - hi, Math.max(-lo, h.pos - drag.pos));
   idx.forEach((k, j) => { acts[k].at = base[j].at + dt; acts[k].pos = base[j].pos + dp; });
   edited();
 });
@@ -539,12 +581,10 @@ tl.addEventListener("click", e => {
 });
 tl.addEventListener("dblclick", e => {
   if (!editing) return;
-  const h = hit(e);
-  if (h.k >= 0 || h.ms < 0 || acts.some(a => a.at === h.ms)) return;
-  snapshot();
-  let k = acts.findIndex(a => a.at > h.ms); if (k < 0) k = acts.length;
-  acts.splice(k, 0, { at: h.ms, pos: h.pos }); select(acts[k]);
-  edited();
+  const h = hit(e, clickT * 1000);
+  if (h.k >= 0 || h.ms < 0) return;
+  video.currentTime = clickT;  // the clicks of the double-click seeked: back to where the mouse was read
+  addAction(h.ms, h.pos, e.altKey);
 });
 function editKey(e) {  // true when the key was an editing command
   if (e.key === "Delete" || e.key === "Backspace") {
@@ -579,13 +619,8 @@ function editKey(e) {  // true when the key was an editing command
   }
   if (e.key === "a" || e.key === "A" || e.key === "Insert") {
     if (e.ctrlKey || e.metaKey) return false;
-    const t = Math.round(video.currentTime * 1000), same = acts.findIndex(a => a.at === t);
-    if (same >= 0) { select(acts[same]); return true; }
-    snapshot();
-    let k = acts.findIndex(a => a.at > t); if (k < 0) k = acts.length;
-    const p = posAt(acts, t);
-    acts.splice(k, 0, { at: t, pos: p === null ? 50 : Math.round(p) }); select(acts[k]);
-    edited(); return true;
+    addAction(Math.round(video.currentTime * 1000), null, e.altKey);
+    return true;
   }
   if (e.key === "Escape") { selected.clear(); return true; }
   return false;
@@ -717,6 +752,17 @@ function neutralize() {
   acts.splice(0, acts.length, ...[...keep, ...hold].sort((a, b) => a.at - b.at));
   selected.clear(); edited();
 }
+// An action of the current axis at every action time of the stroke in the span that has none, where the axis is there
+// already (nothing moves): a flat run, kept as its two ends, gets the points of the strokes back to be dragged.
+function fillMain() {
+  if (curId === MAIN) return;
+  const r = timeRange(), have = new Set(acts.map(a => a.at));
+  const add = L0.filter(a => inRange(r, a) && !have.has(a.at)).map(a => ({ at: a.at, pos: Math.round(posAt(acts, a.at) ?? 50) }));
+  if (!add.length) return;
+  setEditing(true); snapshot();
+  acts.splice(0, acts.length, ...[...acts, ...add].sort((a, b) => a.at - b.at));
+  edited();
+}
 // Back to the automatic axis (the 產生 tab): the hand-made one is dropped when the script is saved.
 function relinkAxis() {
   const a = curAxis();
@@ -840,6 +886,7 @@ document.addEventListener("keydown", e => {
     if (/^[1-9]$/.test(e.key)) { e.preventDefault(); if (axisInfo[+e.key - 1]) switchAxis(axisInfo[+e.key - 1].id); return; }
     if (e.key === "f" || e.key === "F") { e.preventDefault(); followStroke(); return; }
     if (e.key === "c" || e.key === "C") { e.preventDefault(); neutralize(); return; }
+    if (e.key === "g" || e.key === "G") { e.preventDefault(); fillMain(); return; }
   }
   if (e.key === " ") { e.preventDefault(); video.paused ? video.play() : video.pause(); }
   else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -860,7 +907,7 @@ document.addEventListener("keydown", e => {
 });
 for (const [id, f] of [["scaledown", () => scaleScene(false)], ["scaleup", () => scaleScene(true)],
                        ["prevscene", () => jumpScene(false)], ["nextscene", () => jumpScene(true)],
-                       ["mirror", mirrorScene], ["follow", followStroke], ["neutral", neutralize], ["relink", relinkAxis],
+                       ["mirror", mirrorScene], ["follow", followStroke], ["neutral", neutralize], ["fillmain", fillMain], ["relink", relinkAxis],
                        ["settop", () => levelScene(true)], ["setbot", () => levelScene(false)],
                        ["slower", () => stepRate(false)], ["faster", () => stepRate(true)]]) {
   const b = document.getElementById(id);

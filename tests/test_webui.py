@@ -883,3 +883,34 @@ def test_preview_tab_saves_edited_axes_and_the_merged_file(tmp_path, monkeypatch
     plain = ui.PreviewJob(tmp_path / "w.mp4", script, None, [0.0], [2000.0], 20, 90, "w")
     _, _, files, merged, _, _ = ui.preview_save(plain, 0.0, False, "[[100, 20], [500, 50]]")
     assert [Path(f).name for f in files] == ["w.funscript"] and merged is None
+
+
+def test_an_axis_edited_by_hand_is_saved_simplified_in_the_generate_tab(tmp_path):
+    from funscript_gen import webui as ui
+    from funscript_gen.axes import axis_path
+    from funscript_gen.export.funscript import Funscript
+
+    job = _axes_job(tmp_path)
+    flat = [[0, 50], [100, 50], [200, 50], [300, 50], [400, 20], [500, 20], [600, 80]]
+    ui.save_edits(job, 0.0, False, json.dumps({"axes": {"R2": flat, "L0": [[100, 10], [200, 10], [300, 10], [900, 80]]}}))
+    pitch = Funscript.load(axis_path(job.out_path, "R2"))
+    assert [(a.at, a.pos) for a in pitch.actions] == [(0, 50), (300, 50), (400, 20), (500, 20), (600, 80)]
+    assert [(a.at, a.pos) for a in job.axis_manual["R2"].actions] == [(0, 50), (300, 50), (400, 20), (500, 20), (600, 80)]
+    assert [a.pos for a in Funscript.load(job.out_path).actions] == [10, 10, 10, 80]  # the main axis is never simplified
+
+
+def test_the_preview_tab_simplifies_the_axes_it_edited_and_leaves_the_others_as_loaded(tmp_path, monkeypatch):
+    from funscript_gen import webui as ui
+    from funscript_gen.export.funscript import Action, Funscript
+
+    monkeypatch.setattr(ui, "OUTPUT_DIR", tmp_path)
+    script = Funscript([Action(100, 20), Action(500, 90), Action(1100, 20), Action(1500, 90)])
+    loaded = Funscript([Action(t, 50) for t in range(0, 1000, 100)])  # not simplified, and left alone
+    job = ui.PreviewJob(tmp_path / "v.mp4", script, None, [0.0], [2000.0], 20, 90, "v",
+                        axes={"R1": loaded, "R2": Funscript([Action(0, 50), Action(1500, 60)])})
+    flat = [[0, 50], [100, 50], [200, 50], [300, 70], [400, 70], [500, 70]]
+    _, job, files, _, _, _ = ui.preview_save(job, 0.0, False, json.dumps({"axes": {"R2": flat}}))
+    by_name = {Path(f).name: Funscript.load(f) for f in files}
+    assert [(a.at, a.pos) for a in by_name["v.pitch.funscript"].actions] == [(0, 50), (200, 50), (300, 70), (500, 70)]
+    assert [(a.at, a.pos) for a in by_name["v.roll.funscript"].actions] == [(t, 50) for t in range(0, 1000, 100)]
+    assert [a.pos for a in by_name["v.funscript"].actions] == [20, 90, 20, 90]

@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 簡化其他軸的點、編輯時貼齊主軸的行程點（commit: `Simplify flat runs on the other axes and snap axis edits to the stroke`）
+- 目的：使用者要求多軸腳本其他軸（尤其扭轉軸）沒動的行程只留頭尾兩點，只在編輯時才依主軸的行程點新增、編輯其他軸的點；設計見 `docs/design-multiaxis-editing.md` 第 7 節。
+- 修改：`axes.simplify`（連續相同位置的點只留頭尾，動作不變）套用在 `derive_axes` 的每個軸與手動編輯過的軸存檔時（主軸、未編輯的載入軸、工具分頁不動）；6 段既有分析上扭轉軸 2622 → 281 點（−89%）。播放器編輯其他軸時：在主軸每個動作的時間畫淡色直線，雙擊、`A`／`Insert`、拖曳單一個點的時間貼齊主軸的動作時間（`Alt` 不貼齊），新增 `G`「補上主軸的點」把簡化的平線展開成每個行程一點。順手修了雙擊加點的時間偏移（兩次 click 會 seek，點加在偏兩倍距離的地方）。語言包新增 3 個 key，README 兩個語言版同步。
+- 驗證：`uv run pytest` 通過（新增 `simplify`、簡化後內插值不變、兩個分頁的存檔、貼齊／`Alt`／拖曳／`G` 的節點測試）；headless Chromium（合成影片、深色與淺色）操作過；偵測、訊號與主腳本沒改，沒有跑驗證分數。
+
 ## 2026-11-17 — 播放器可以編輯每一個軸（commit: `Edit every axis of a multi-axis script in the player`）
 - 目的：使用者要求多軸腳本不只能編輯主軸；設計見 `docs/design-multiaxis-editing.md`。
 - 修改：預覽播放器一次編輯一個軸（大時間軸是目前的軸，其他軸在軸列；數字鍵 `1`–`9`、點軸列的名稱或「軸」下拉切換；既有的編輯工具全部作用於目前的軸；編輯其他軸時淡色畫出主軸），新增 `F` 跟隨主軸、`C` 歸中、「＋ 新增軸…」與跨軸共用的 `Ctrl+Z`；`getEdits` 改回傳 `{axes, relink}`（`webui.parse_axis_edits`）。「產生」分頁手動編輯過的軸存在 `Job.axis_manual`，覆蓋 `derive_axes`（軸列標「自動」／「手動」，「恢復自動」改回推算）；「預覽」分頁存檔寫出主檔、每軸一檔與 `merged/` 合併檔，並多一個下載欄位。語言包新增 18 個 key。

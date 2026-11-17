@@ -6,7 +6,9 @@ strokes, one twist back and forth per stroke. This module makes those shapes; it
 picture (PLAN 2026-11-16 / 11-17: no picture cue followed an axis better than the stroke itself), so sway and roll are
 not generated, and the axes are only as right as the stroke's direction and size.
 
-Pure (no video, no AI): derive_axes() takes the finished script, so hand edits and flips carry over to the axes.
+Pure (no video, no AI): derive_axes() takes the finished script, so hand edits and flips carry over to the axes. The
+axes are written simplified (simplify): a run of actions at the same position keeps its two ends, which plays the same
+(twist is mostly one long run of 50). Only the main axis keeps an action per stroke turn.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ AXIS_OPTIONS = {"L1": ("surge", "surge_gain"), "R0": ("twist", "twist_amount"), 
 
 def coupled(actions: list[Action], gain: float, follow: str, lo: int, hi: int,
             rest_spans: Sequence[tuple[float, float]] = ()) -> list[Action]:
-    """One action per stroke action at the same time. n is the stroke's position within the output range
+    """One action per stroke action at the same time (derive_axes simplifies them). n is the stroke's position within the output range
     (lo..hi -> 0..100); "opposite" gives 50 - gain * n, "same" 50 + gain * (n - 50), both clamped to 0..100. An
     action inside a rest span (start ms, end ms; the end is exclusive, as a scene's) is neutral."""
     if follow not in FOLLOWS:
@@ -76,7 +78,7 @@ def twist(actions: list[Action], amount: float, shallow: float, min_run: int, lo
     points is 50 + amount at a low turn of the stroke and 50 - amount at a high one, the actions between move with the
     stroke (at the stroke's halfway, the twist's; a plateau holds). Every other action is 50. `shallow` 100 twists on every stroke. `follow` "same" swaps
     the sides (the twist high at a high turn; one section in the hand-made scripts did that). One action per stroke
-    action at the same time."""
+    action at the same time (derive_axes simplifies them: the 50s between bursts are long runs)."""
     if follow not in FOLLOWS:
         raise ValueError(f"follow must be one of {', '.join(FOLLOWS)}")
     if not actions:
@@ -115,6 +117,23 @@ def twist(actions: list[Action], amount: float, shallow: float, min_run: int, lo
     return [Action(a.at, int(round(min(100, max(0, p))))) for a, p in zip(actions, pos)]
 
 
+def simplify(actions: Sequence[Action]) -> list[Action]:
+    """The actions with every run of consecutive actions at the same position cut to its first and last (a run of one
+    or two stays as it is). The line between the actions is the same, so the motion is: only the points that hold
+    nothing are gone (an axis that does not move for a minute is two points, not one per stroke)."""
+    out: list[Action] = []
+    i = 0
+    while i < len(actions):
+        j = i
+        while j + 1 < len(actions) and actions[j + 1].pos == actions[i].pos:
+            j += 1
+        out.append(actions[i])
+        if j > i:
+            out.append(actions[j])
+        i = j + 1
+    return out
+
+
 def rest_spans(plans: list[ScenePlan]) -> list[tuple[float, float]]:
     """The scenes that hold at the top of the range because nobody is in the picture (start ms, end ms)."""
     return [(p.scene.start_ms, p.scene.end_ms) for p in plans if p.rest]
@@ -135,7 +154,8 @@ def follow_table(opts: PipelineOptions) -> dict[str, tuple[float, str]]:
 
 
 def derive_axes(script: Funscript, plans: list[ScenePlan], opts: PipelineOptions) -> dict[str, Funscript]:
-    """The axes that are on, by id (surge, twist, pitch), each with the main script's header; empty when none is."""
+    """The axes that are on, by id (surge, twist, pitch), each with the main script's header and simplified (a hold is
+    two points); empty when none is."""
     lo, hi = opts.signal.pos_low, opts.signal.pos_high
     spans = rest_spans(plans)
     out = {}
@@ -144,7 +164,8 @@ def derive_axes(script: Funscript, plans: list[ScenePlan], opts: PipelineOptions
             actions = twist(script.actions, gain, opts.twist_shallow, TWIST_MIN_RUN, lo, hi, spans, opts.axes_follow)
         else:
             actions = coupled(script.actions, gain, opts.axes_follow, lo, hi, spans)
-        out[axis] = Funscript(actions, script.inverted, script.range, dict(script.metadata)).normalized()
+        full = Funscript(actions, script.inverted, script.range, dict(script.metadata)).normalized()
+        out[axis] = Funscript(simplify(full.actions), full.inverted, full.range, full.metadata)
     return out
 
 

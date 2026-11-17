@@ -17,7 +17,7 @@ from urllib.parse import quote
 import gradio as gr
 
 from funscript_gen.axes import (MERGED_DIR, axis_path, derive_axes, download_files, enabled, follow_table, merged_path,
-                                save_both)
+                                save_both, simplify)
 from funscript_gen.batch import VIDEO_SUFFIXES
 from funscript_gen.devices import DeviceError
 from funscript_gen.devices import check as check_devices
@@ -946,7 +946,7 @@ def _preview_apply(job: PreviewJob, edits: str) -> int | None:
     if ed.main is not None:
         job.script = hand_edited(job.script, ed.main)
     for axis, acts in ed.axes.items():
-        job.axes[axis] = hand_edited(job.axes.get(axis, job.script), acts)
+        job.axes[axis] = hand_edited(job.axes.get(axis, job.script), simplify(acts))
     return ed.count()
 
 
@@ -1248,7 +1248,7 @@ def apply_edits(job: Job, edits: str) -> int | None:
         job.result.funscript = hand_edited(job.result.funscript, ed.main)
         job.edited = True
     for axis, acts in ed.axes.items():
-        job.axis_manual[axis] = hand_edited(job.result.funscript, acts)
+        job.axis_manual[axis] = hand_edited(job.result.funscript, simplify(acts))
     for axis in ed.relink:
         job.axis_manual.pop(axis, None)
     return ed.count()

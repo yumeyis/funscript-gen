@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from funscript_gen import multiaxis
-from funscript_gen.axes import axis_path, coupled, derive_axes, enabled, output_files, save_script, twist
+from funscript_gen.axes import axis_path, coupled, derive_axes, enabled, output_files, save_script, simplify, twist
 from funscript_gen.export.funscript import Action, Funscript
 from funscript_gen.options import BY_NAME, UI_OPTIONS, OptionError, build, defaults, resolve, values_of
 from funscript_gen.pipeline import PipelineOptions, ScenePlan
@@ -277,3 +277,42 @@ def test_the_web_ui_writes_and_offers_the_axes(tmp_path, monkeypatch):
     Funscript([Action(0, 50)], metadata={"creator": "by hand"}).save(tmp_path / "videos" / "clip.pitch.funscript")
     ui.flip_scene(job, job.result.plans[0].scene.index)  # a hand-made axis file beside the video is left alone
     assert Funscript.load(tmp_path / "videos" / "clip.pitch.funscript").metadata["creator"] == "by hand"
+
+
+def _line(actions: list[Action], at: float) -> float:
+    """The position of a set of actions at `at` ms by linear interpolation (held before the first and after the last)."""
+    if at <= actions[0].at:
+        return actions[0].pos
+    for a, b in zip(actions, actions[1:]):
+        if at <= b.at:
+            return a.pos + (b.pos - a.pos) * (at - a.at) / (b.at - a.at)
+    return actions[-1].pos
+
+
+def test_simplify_keeps_the_two_ends_of_every_run_of_the_same_position():
+    pts = lambda *p: [Action(i * 100, v) for i, v in enumerate(p)]
+    out = lambda *p: [(a.at, a.pos) for a in simplify(pts(*p))]
+    assert out(50, 50, 50, 50, 50, 20, 20, 80) == [(0, 50), (400, 50), (500, 20), (600, 20), (700, 80)]
+    assert out(50, 50, 50) == [(0, 50), (200, 50)]  # a flat start or end keeps its two ends
+    assert out(10, 50, 50, 50, 50) == [(0, 10), (100, 50), (400, 50)]
+    assert out(50, 50) == [(0, 50), (100, 50)] and out(50) == [(0, 50)] and out() == []  # a run of 2, 1, none stays
+    assert out(10, 20, 10, 20) == [(0, 10), (100, 20), (200, 10), (300, 20)]  # nothing flat: untouched
+    assert out(50, 50, 20, 50, 50) == [(0, 50), (100, 50), (200, 20), (300, 50), (400, 50)]  # the same value apart is two runs
+
+
+def test_the_derived_axes_are_simplified_and_move_exactly_as_before():
+    acts = _strokes([(0, 100)] * 5 + [(70, 90)] * 6 + [(0, 100)] * 5)  # a twist burst between big strokes
+    script = Funscript(acts)
+    opts = PipelineOptions(twist=True, pitch=True, surge=True, twist_amount=30)
+    axes = derive_axes(script, [], opts)
+    raw = {"R0": twist(acts, 30, opts.twist_shallow, 4, 0, 100)}
+    twisted = axes["R0"].actions
+    assert len(twisted) < len(acts) and len(twisted) == len(simplify(raw["R0"]))  # the 50s of the strokes before and after
+    assert [(a.at, a.pos) for a in twisted][0] == (0, 50) and twisted[1].pos == 50 and twisted[1].at >= 2000  # a long hold: its two ends
+    assert twisted[-1].pos == 50 and twisted[-1].at == acts[-1].at
+    full = coupled(acts, opts.pitch_gain, opts.axes_follow, 0, 100)
+    for name, want in (("R0", raw["R0"]), ("R2", full)):
+        for a in want:  # the line passes through every action of the unsimplified axis
+            assert _line(axes[name].actions, a.at) == pytest.approx(a.pos)
+    assert axes["R0"].metadata == script.metadata and axes["R0"].range == script.range
+    assert derive_axes(script, [], PipelineOptions()) == {}

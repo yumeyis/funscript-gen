@@ -226,10 +226,10 @@ def test_the_player_data_for_editing_other_axes():
     assert data["axis_auto"] is True and data["auto_axes"] == ["R2", "L1"]
     assert [c["id"] for c in data["catalog"]] == ["L1", "L2", "R0", "R1", "R2", "V0", "V1", "A0", "A1", "A2"]
     assert data["axis_follow"]["R2"] == {"gain": 0.7, "follow": "same"} and data["axis_follow"]["R1"] == {"gain": 0.5, "follow": "opposite"}
-    for ident in ("axissel", "axistools", "follow", "neutral", "relink"):
+    for ident in ("axissel", "axistools", "follow", "neutral", "fillmain", "relink"):
         assert f'id="{ident}"' in doc
     help_box = re.search(r'<div id="help">(.*?)</div>', doc, re.S).group(1)
-    assert "切換軸" in help_box and "跟隨主軸" in help_box and "@@" not in doc
+    assert "切換軸" in help_box and "跟隨主軸" in help_box and "貼齊主軸" in help_box and "@@" not in doc
     plain = _data(player_html("/media/abc", fs))  # the 預覽 tab: no automatic axes
     assert plain["axis_auto"] is False and plain["auto_axes"] == [] and plain["axes"] == []
 
@@ -286,3 +286,94 @@ def test_follow_and_neutral_replace_the_actions_of_the_span_in_the_current_axis(
     assert out[1] == [[0, 50], [3000, 50], [5999, 50]]  # a hold: the scene's start to just before the next
     assert out[2] == [[500, 10], [1000, 0], [2000, 50], [3000, 0], [3100, 40]]  # 1000..3000 inclusive; 500 and 3100 stay
     assert out[3:] == [True, 3, 3, True, 0]
+
+
+def _node_player_script(body: str, fns=("posAt", "snapTime", "dragDt", "addAction", "timeRange", "fillMain")) -> list:
+    """Run `body` in node with the player's own snapping and filling functions over a stroke at 1000, 2000, 3000 and
+    4000 ms (L0) and an axis R2 that is a flat run of 50 between 0 and 5000; returns what it logs as JSON."""
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    src = "".join(re.search(rf"function {f}\(.*?\n}}\n", doc, re.S).group(0) for f in fns)
+    src += re.search(r"const snapping = .*?\n", doc).group(0) + re.search(r"const inRange = .*?\n", doc).group(0)
+    script = f"""
+    const MAIN = "L0";
+    let L0 = [1000, 2000, 3000, 4000].map((at, k) => ({{at, pos: k % 2 ? 100 : 0}}));
+    let curId = "R2", editing = false, selected = new Set(), snaps = 0, edits = 0, time = 2.4;
+    const video = {{get currentTime() {{ return time; }}}}, sceneList = [{{at: 0}}];
+    const sceneAt = t => sceneList[0], sceneEnd = s => 5000;
+    const setEditing = on => {{ editing = on; }}, snapshot = () => {{ snaps++; }}, edited = () => {{ edits++; }};
+    const select = (...as) => {{ selected = new Set(as.filter(Boolean)); }};
+    let acts = [{{at: 0, pos: 50}}, {{at: 5000, pos: 50}}];
+    const at = () => JSON.stringify(acts.map(a => [a.at, a.pos]));
+    {src}
+    {body}
+    """
+    return json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_point_added_on_another_axis_snaps_to_the_stroke_unless_alt_is_held():
+    out = _node_player_script("""
+    const r = [];
+    r.push([snapTime(2400), snapTime(2600), snapTime(500), snapTime(9999), snapTime(2500)]);  // the nearest; a tie goes earlier
+    addAction(2400, 20, false);  // double-click at 2400: snaps to 2000, at the mouse's position
+    r.push([at(), snaps, edits, [...selected].map(a => a.at)]);
+    addAction(2100, 90, false);  // snaps to 2000 again: the point there is selected, nothing is added
+    r.push([at(), snaps, edits, [...selected].map(a => a.pos)]);
+    addAction(2400, 90, true);   // Alt: free
+    r.push(at());
+    addAction(Math.round(time * 1000), null, false);  // the A key at 2400: snaps to 2000 (there already)
+    addAction(3400, null, false);  // A at 3400: snaps to 3000, where the axis is (2400: 90 -> 5000: 50)
+    r.push(at());
+    curId = "L0"; acts = [{at: 0, pos: 50}];
+    addAction(2400, 10, false);  // the main axis: free, as before
+    r.push(at());
+    curId = "R2"; L0 = []; acts = [{at: 0, pos: 50}];
+    addAction(2400, 10, false);  // no stroke: no snapping
+    r.push(at());
+    console.log(JSON.stringify(r));
+    """)
+    keep = "[[0,50],[2000,20],[5000,50]]"
+    assert out[0] == [2000, 3000, 1000, 4000, 2000]
+    assert out[1] == [keep, 1, 1, [2000]] and out[2] == [keep, 1, 1, [20]]
+    assert out[3] == "[[0,50],[2000,20],[2400,90],[5000,50]]"
+    assert out[4] == "[[0,50],[2000,20],[2400,90],[3000,81],[5000,50]]"
+    assert out[5] == out[6] == "[[0,50],[2400,10]]"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_dragging_one_point_of_another_axis_snaps_its_time_within_its_neighbours():
+    out = _node_player_script("""
+    const r = [], d = (base, lim) => ({base, lim});
+    const one = d([{at: 2500, pos: 10}], [-2000, 1999]);  // neighbours at 500 and 4500: free from 501 to 4499
+    r.push([dragDt(one, 40, false), dragDt(one, 600, false), dragDt(one, 600, true), dragDt(one, -900, false)]);
+    const tight = d([{at: 2500, pos: 10}], [-300, 400]);  // neighbours at 2200 and 2900: no stroke point between
+    r.push([dragDt(tight, 0, false), dragDt(tight, 380, false)]);
+    const two = d([{at: 2500, pos: 10}, {at: 2600, pos: 5}], [-300, 400]);
+    r.push([dragDt(two, 40, false), dragDt(two, 900, false)]);  // two selected: no snapping, only the limits
+    curId = "L0"; r.push(dragDt(one, 40, false));
+    console.log(JSON.stringify(r));
+    """)
+    # 2500 + 40 -> 2540: the stroke point 3000 is nearer (460) than 2000 (540); +600 -> 3100 -> 3000; Alt: 600 as it is;
+    # -900 -> 1600 -> 2000 (400 away) rather than 1000
+    assert out[0] == [500, 500, 600, -500]
+    assert out[1] == [0, 380]  # no stroke point between the neighbours: the move is as free as before
+    assert out[2] == [40, 400] and out[3] == 40
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_g_adds_a_point_at_every_stroke_time_without_moving_the_axis():
+    out = _node_player_script("""
+    const r = [];
+    acts = [{at: 0, pos: 50}, {at: 2000, pos: 20}, {at: 5000, pos: 80}];  // L0 at 1000, 2000 (a point already), 3000, 4000
+    fillMain();
+    r.push([at(), snaps, edits, editing]);
+    const before = at(); fillMain(); r.push([before === at(), snaps]);  // nothing left to add: not an edit
+    curId = "L0"; acts = [{at: 0, pos: 1}]; fillMain(); r.push(at());  // the main axis: nothing
+    curId = "R2"; acts = [{at: 1500, pos: 40}, {at: 3500, pos: 60}]; selected = new Set(acts);
+    fillMain();  // the selected span 1500..3500 only: 2000 and 3000
+    r.push(at());
+    console.log(JSON.stringify(r));
+    """)
+    assert out[0] == ["[[0,50],[1000,35],[2000,20],[3000,40],[4000,60],[5000,80]]", 1, 1, True]  # on the line 50 -> 20 -> 80
+    assert out[1] == [True, 1] and out[2] == "[[0,1]]"
+    assert out[3] == "[[1500,40],[2000,45],[3000,55],[3500,60]]"
