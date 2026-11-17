@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 側傾軸的死區改成設定，預設 0（commit: `Make the roll dead band a setting, off by default`）
+- 目的：使用者要求死區可調，預設不需要門檻，只要有傾斜就生成側傾（原本固定 5 度）。
+- 修改：新設定 `--roll-deadband`（度，0–30，預設 0，和 `--roll-gain` 同一列；Web UI 滑桿、記住的設定與輸出 metadata 都經 `options.OPTIONS`），刪掉 `RollParams.deadband`，`roll.scene_level`／`roll_actions` 與 `derive_axes` 改傳設定值；語言包 zh-TW／en 加說明並重產範本；README（中英）、DEVELOPMENT、PLAN 同步。
+- 驗證：`uv run pytest` 通過；主軸逐點相同（dev3 replay 46／46）。位置不是 50 的行程時間 10.2%（死區 5 度）→ 35.4%（死區 0 度，量得到角度的 35.7% 幾乎都有側傾），多出的多半是 5 度以內的小幅擺動；覺得太抖時調 `--roll-deadband`。
+
 ## 2026-11-17 — 側傾軸的角度加上陰莖框內光流的運動方向（commit: `Measure the penis's axis from the motion inside its box`）
 - 目的：使用者要求先試用陰莖框內的移動方向當陰莖的軸，不需要陰部框（陰部框的召回率讓部位框的角度只涵蓋 9.1% 的行程時間）。
 - 修改：新 `tracking/penisflow.py`（陰莖框內的 Farneback 光流減去框外的中位數，逐幀存方向張量的和，磁碟快取）、`pipeline.collect_roll_motion`／`PartScan.roll_scan`／`ScenePlan.roll_motion`（`ROLL_BOXES_VERSION` 4，舊分析仍可載入）、`roll.motion_windows`／`rotation_of`／`scene_rotation`（每個鏡頭用量到秒數較長的來源，一樣長用部位框）；顯示的來源標籤沿用「陰莖動作」，除錯 JSON 加 `rotation.source`；`scripts/experiments/penis_flow_axis.py`（離線可行性）與 `roll_rotation.py --motion`；說明文字與文件。

@@ -168,7 +168,8 @@ def derive_axes(script: Funscript, plans: list[ScenePlan], opts: PipelineOptions
         if axis == "R1":
             actions = roll.roll_actions([(p.scene.start_ms, p.scene.end_ms, roll.scene_rotation(p)) for p in plans],
                                         gain, script.actions[0].at if script.actions else 0,
-                                        script.actions[-1].at if script.actions else 0)
+                                        script.actions[-1].at if script.actions else 0,
+                                        deadband=opts.roll_deadband)
         elif axis == "R0":
             actions = twist(script.actions, gain, opts.twist_shallow, TWIST_MIN_RUN, lo, hi, spans, opts.axes_follow)
         else:

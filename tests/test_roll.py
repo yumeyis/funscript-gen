@@ -125,18 +125,25 @@ def test_the_reference_needs_init_min_s_of_usable_windows_and_waits_for_the_peni
 
 def test_the_dead_band_hold_and_ease_make_the_level():
     P = roll.DEFAULT_PARAMS
-    level = lambda rot, g=1.0: roll.scene_level(rot, 0.0, 40_000.0, g)  # noqa: E731
+    level = lambda rot, g=1.0, db=5.0: roll.scene_level(rot, 0.0, 40_000.0, g, deadband=db)  # noqa: E731
     at = lambda line, s: float(np.interp(s * 1000, *line))  # noqa: E731
     rot = _rot(_turning(40, _turn_at(15, 30, 3)))
     line = level(rot)
     assert at(line, 0) == 50 and at(line, 5) == pytest.approx(50, abs=1.0)  # a scene starts at 50
-    assert at(line, 30) == pytest.approx(50 + 30 - P.deadband, abs=1.5)  # the degrees beyond the dead band, 1 point each
-    assert at(level(rot, 0.5), 30) == pytest.approx(50 + 0.5 * (30 - P.deadband), abs=1.0)
+    assert at(line, 30) == pytest.approx(50 + 30 - 5.0, abs=1.5)  # the degrees beyond the dead band, 1 point each
+    assert at(level(rot, 0.5), 30) == pytest.approx(50 + 0.5 * (30 - 5.0), abs=1.0)
     assert at(level(rot, 0.0), 30) == 50
     assert max(level(rot, 5.0)[1]) == 50 + P.max_swing and min(level(_rot(_turning(40, _turn_at(15, -30, 3))), 5.0)[1]) == 50 - P.max_swing
     # below the dead band: 50
     small = _rot(_turning(40, _turn_at(15, 4, 3)))
     assert _at(small, 25) == pytest.approx(4, abs=1.0) and set(np.round(level(small)[1], 6)) == {50.0}
+    # no dead band (the default): the level is 50 + gain x the rotation, with no jump and still clamped
+    assert at(level(small, db=0.0), 30) == pytest.approx(54, abs=1.0) and at(level(small, db=0.0), 5) == pytest.approx(50, abs=1.0)
+    assert at(level(rot, db=0.0), 30) == pytest.approx(80, abs=1.5) and at(level(rot, 0.5, 0.0), 30) == pytest.approx(65, abs=1.0)
+    assert roll.scene_level(rot, 0.0, 40_000.0, 1.0)[1].tolist() == level(rot, db=0.0)[1].tolist()  # 0 is the default
+    assert max(level(_rot(_turning(40, _turn_at(15, 60, 3))), db=0.0)[1]) == 50 + P.max_swing
+    ramp = np.diff(level(rot, db=0.0)[1])
+    assert np.abs(ramp).max() < 8  # no jump of the level at any angle (a 500 ms step of a 3 s turn)
     soft = roll.soft_deadband(np.array([-9.0, -5.0, 3.0, 5.0, 12.0]), 5.0)
     assert list(soft) == [-4.0, 0.0, 0.0, 0.0, 7.0]
     # no rotation: 50 throughout
@@ -146,22 +153,23 @@ def test_the_dead_band_hold_and_ease_make_the_level():
 
 def test_where_no_angle_is_measured_the_last_value_holds_then_eases_to_fifty():
     P = roll.DEFAULT_PARAMS
+    DB = 5.0
     # turned 30 degrees from 10 s; the penis is out of sight from 20 s to 45 s, then comes back turned the same
     parts = _turning(60, _turn_at(12, 30, 3), present=lambda i: not 200 <= i < 450)
     rot = _rot(parts)
-    line = roll.scene_level(rot, 0.0, 60_000.0, 1.0)
+    line = roll.scene_level(rot, 0.0, 60_000.0, 1.0, deadband=DB)
     at = lambda s: float(np.interp(s * 1000, *line))  # noqa: E731
     last = float(rot.t_ms[rot.t_ms < 21_000].max())
     held = at(last / 1000 + P.hold_s - 0.5)
-    assert held == pytest.approx(50 + 30 - P.deadband, abs=1.5)  # held for hold_s
+    assert held == pytest.approx(50 + 30 - DB, abs=1.5)  # held for hold_s
     mid = at(last / 1000 + P.hold_s + P.ease_s / 2)
     assert 50 < mid < held and mid == pytest.approx(50 + (held - 50) / 2, abs=1.5)  # easing back
     assert at(last / 1000 + P.hold_s + P.ease_s + 0.5) == pytest.approx(50, abs=0.01) and at(33) == pytest.approx(50, abs=0.01)
-    assert at(58) == pytest.approx(50 + 30 - P.deadband, abs=1.5)  # and eases in again when the angle is back
+    assert at(58) == pytest.approx(50 + 30 - DB, abs=1.5)  # and eases in again when the angle is back
     # a short gap is bridged straight, with no dip
     short = _rot(_turning(60, _turn_at(12, 30, 3), present=lambda i: not 300 <= i < 320))  # 2 s (5 s between the windows): under 2 * hold_s
-    line = roll.scene_level(short, 0.0, 60_000.0, 1.0)
-    assert min(y for t, y in zip(*line) if 20_000 < t < 40_000) > 50 + 30 - P.deadband - 1.5
+    line = roll.scene_level(short, 0.0, 60_000.0, 1.0, deadband=DB)
+    assert min(y for t, y in zip(*line) if 20_000 < t < 40_000) > 50 + 30 - DB - 1.5
     # the angle comes late: 50 until the penis shows (the first windows are the reference)
     late = roll.scene_level(_rot(_turning(60, _turn_at(25, 30, 3), present=lambda i: i >= 150)), 0.0, 60_000.0, 1.0)
     assert float(np.interp(5_000, *late)) == pytest.approx(50, abs=0.01) and float(np.interp(50_000, *late)) > 70
@@ -174,11 +182,11 @@ def test_the_scenes_levels_ramp_straight_across_the_cuts_and_each_scene_starts_a
               (40_000.0, 60_000.0, roll.scene_level(_rot(_turning(20, _turn_at(10, -20, 3), start_ms=40_000.0)), 40_000.0, 60_000.0, 1.0))]
     t, y = roll.join_levels(scenes)
     at = lambda s: float(np.interp(s * 1000, t, y))  # noqa: E731
-    assert list(t) == sorted(t) and at(0) == 50 and at(20) == pytest.approx(50 + 25, abs=1.5)
+    assert list(t) == sorted(t) and at(0) == 50 and at(20) == pytest.approx(50 + 30, abs=1.5)
     end_of_first = at(29.4)
-    assert end_of_first == pytest.approx(75, abs=1.5) and at(30.6) == pytest.approx(50, abs=0.01)  # a 1 s cosine on the cut
+    assert end_of_first == pytest.approx(80, abs=1.5) and at(30.6) == pytest.approx(50, abs=0.01)  # a 1 s cosine on the cut
     assert at(30) == pytest.approx((end_of_first + 50) / 2, abs=1.5) and at(35) == 50
-    assert at(40.6) == pytest.approx(50, abs=1.0) and at(55) == pytest.approx(50 - 15, abs=1.5) and at(60) == pytest.approx(35, abs=1.5)
+    assert at(40.6) == pytest.approx(50, abs=1.0) and at(55) == pytest.approx(50 - 20, abs=1.5) and at(60) == pytest.approx(30, abs=1.5)
     # a short scene: the ramps stay inside the scenes' halves
     short = [(0.0, 10_000.0, (np.array([0.0, 10_000.0]), np.array([70.0, 70.0]))),
              (10_000.0, 10_400.0, (np.array([10_000.0, 10_400.0]), np.array([30.0, 30.0]))),
@@ -205,12 +213,14 @@ def test_derive_axes_makes_roll_only_when_it_is_on_follows_the_rotation_and_leav
     acts = axes["R1"].actions
     at = lambda x: float(np.interp(x, [a.at for a in acts], [a.pos for a in acts]))  # noqa: E731
     assert acts[0] == Action(0, 50) and acts[-1].at == 40_000 and at(5_000) == 50  # the scene starts at 50
-    assert at(30_000) == pytest.approx(50 + 30 - roll.DEFAULT_PARAMS.deadband, abs=1.5)
+    assert at(30_000) == pytest.approx(50 + 30, abs=1.5)  # no dead band by default
     assert [a.at for a in acts] == sorted({a.at for a in acts}) and all(0 <= a.pos <= 100 for a in acts)
     assert len(acts) < 50  # simplified: the holds are two points
     assert script.actions == _script().actions  # the stroke is not touched
     half = derive_axes(script, [plan], PipelineOptions(roll=True, roll_gain=0.4))["R1"].actions
-    assert max(a.pos for a in half) == round(50 + 0.4 * (30 - roll.DEFAULT_PARAMS.deadband))
+    assert max(a.pos for a in half) == round(50 + 0.4 * 30)
+    banded = derive_axes(script, [plan], PipelineOptions(roll=True, roll_deadband=5.0))["R1"].actions
+    assert max(a.pos for a in banded) == 50 + 30 - 5  # the dead band setting reaches the level: the excess only
     assert derive_axes(script, [plan], PipelineOptions(roll=True, roll_gain=0.01))["R1"].actions == [Action(0, 50), Action(40_000, 50)]
     # the picture's vertical is not a reference: a scene that stays tilted is 50
     tilted = derive_axes(script, [_eligible(parts=_turning(40, lambda t: 25.0))], PipelineOptions(roll=True))["R1"].actions
@@ -228,9 +238,9 @@ def test_two_scenes_each_start_at_fifty_and_the_level_runs_straight_across_the_c
     b = _eligible(1, 40_000.0, 80_000.0, _turning(40, _turn_at(10, 30, 3), start_ms=40_000.0))
     acts = derive_axes(Funscript([Action(0, 0), Action(79_999, 100)]), [a, b], PipelineOptions(roll=True))["R1"].actions
     at = lambda x: float(np.interp(x, [p.at for p in acts], [p.pos for p in acts]))  # noqa: E731
-    assert at(38_000) == pytest.approx(75, abs=1.5) and at(42_000) == pytest.approx(50, abs=1.5)  # B starts at 50
-    assert 50 < at(40_000) < 75  # the ramp on the cut
-    assert at(79_000) == pytest.approx(75, abs=1.5)
+    assert at(38_000) == pytest.approx(80, abs=1.5) and at(42_000) == pytest.approx(50, abs=1.5)  # B starts at 50
+    assert 50 < at(40_000) < 80  # the ramp on the cut
+    assert at(79_000) == pytest.approx(80, abs=1.5)
 
 
 def test_roll_comes_between_twist_and_pitch_and_is_one_option_pair():
@@ -239,11 +249,19 @@ def test_roll_comes_between_twist_and_pitch_and_is_one_option_pair():
     assert enabled(PipelineOptions(roll=True, roll_gain=0.5)) == [("R1", 0.5)]
     assert list(derive_axes(_script(), [_eligible()], PipelineOptions(pitch=True, roll=True))) == ["R1", "R2"]
     assert not defaults()["roll"] and defaults()["roll_gain"] == 1.0 and BY_NAME["roll"].stage == "render"
+    assert defaults()["roll_deadband"] == 0.0 and PipelineOptions().roll_deadband == 0.0 and BY_NAME["roll_deadband"].stage == "render"
+    assert not hasattr(roll.RollParams(), "deadband")  # one source of truth: the setting
     assert "roll_tilt_gain" not in BY_NAME
     opts = build(resolve({"roll": True, "roll_gain": 0.5}))
     assert opts.roll and opts.roll_gain == 0.5 and values_of(opts)["roll_gain"] == 0.5
-    assert {"roll", "roll_gain"} <= {o.name for o in UI_OPTIONS}
+    assert {"roll", "roll_gain", "roll_deadband"} <= {o.name for o in UI_OPTIONS}
     assert build(resolve({"roll_gain": 0})).roll_gain == 0
+    on = build(resolve({"roll": True, "roll_deadband": 5}))
+    assert on.roll_deadband == 5.0 and values_of(on)["roll_deadband"] == 5.0  # also in the output's metadata
+    assert build(resolve({"roll_deadband": 0})).roll_deadband == 0 and build(resolve({"roll_deadband": 30})).roll_deadband == 30
+    for bad in ({"roll_deadband": 31}, {"roll_deadband": -1}):
+        with pytest.raises(OptionError):
+            build(resolve(bad))
     for bad in ({"roll_gain": 6}, {"roll_gain": -1}):
         with pytest.raises(OptionError):
             build(resolve(bad))
@@ -796,7 +814,7 @@ def test_the_boxes_through_the_scene_give_the_rotation_where_the_penis_shows(mon
     assert rot is not None and rot.ref_from_ms == pytest.approx(10_000, abs=1_600)
     assert rot.measured_s < 50 and rot.span()[1] == pytest.approx(30, abs=1.5)  # measured only where it shows
     acts = derive_axes(Funscript([Action(0, 0), Action(59_999, 100)]), [plan], PipelineOptions(roll=True))["R1"].actions
-    assert max(a.pos for a in acts) == pytest.approx(75, abs=1.5)
+    assert max(a.pos for a in acts) == pytest.approx(80, abs=1.5)
 
 
 def test_an_analysis_with_roll_serves_a_run_with_or_without_it_and_an_older_one_only_the_latter(tmp_path):
@@ -878,3 +896,13 @@ def test_analysing_with_roll_adds_the_scene_boxes_and_changes_nothing_else(tmp_p
     only = analyze_video(tmp_path / "syn.mp4", PipelineOptions(roll=True, part_sign=False, **base))
     assert only.roll_boxes == pipeline.ROLL_BOXES_VERSION and all(p.parts_found is None and p.roll_parts is not None for p in only.plans)
     assert set(scan_confs) == {0.15}  # no scan at the model's confidence
+
+
+def test_the_cli_has_the_roll_dead_band_flag():
+    from typer.testing import CliRunner
+
+    from funscript_gen.cli import app
+
+    for command in ("generate", "render"):
+        out = " ".join(CliRunner().invoke(app, [command, "--help"], terminal_width=200).output.split())
+        assert "--roll-deadband" in out and "--roll-gain" in out

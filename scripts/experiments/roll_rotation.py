@@ -13,7 +13,7 @@ the part check's boxes (10 per second) are also taken at 5 per second (every sec
 what the lower rate loses.
 
 usage: uv run python scripts/experiments/roll_rotation.py RUN [RUN ...] [--set name=value ...] [--clips dev,test,dev2,dev3]
-                                                          [--detect] [--motion] [--subsample]
+                                                          [--detect] [--motion] [--subsample] [--deadband DEG]
 RUN is the config directory of a validation run (out/runs/NAME/default).
 """
 
@@ -39,6 +39,7 @@ def main(argv: list[str]) -> None:
     ap.add_argument("--clips", default="dev,test,dev2,dev3")
     ap.add_argument("--detect", action="store_true", help="detect the boxes of scenes without them (needs the videos)")
     ap.add_argument("--motion", action="store_true", help="also the penis box's motion (needs the videos)")
+    ap.add_argument("--deadband", type=float, default=0.0, help="degrees of rotation below which roll is 50 (the roll_deadband setting)")
     ap.add_argument("--subsample", action="store_true", help="also the part check's boxes at every second sample")
     args = ap.parse_args(argv)
     fields = {f.name: type(getattr(roll.DEFAULT_PARAMS, f.name)) for f in dataclasses.fields(roll.DEFAULT_PARAMS)}
@@ -88,7 +89,7 @@ def main(argv: list[str]) -> None:
             for _, p, _ in rows:
                 p.roll_parts = None
                 p.roll_motion = None
-        report(label, rows, params, seen)
+        report(label, rows, params, seen, args.deadband)
         if args.subsample and not extra:
             subsampled(rows, params)
         if extra and args.motion:  # the part boxes alone against the two sources
@@ -99,14 +100,14 @@ def main(argv: list[str]) -> None:
             p.roll_parts, p.roll_motion = parts_, moved
 
 
-def level_seconds(rot, start_ms: float, end_ms: float, params) -> float:
+def level_seconds(rot, start_ms: float, end_ms: float, params, deadband: float = 0.0) -> float:
     """Seconds of the scene where the roll level (gain 1) is not 50."""
-    t, y = roll.scene_level(rot, start_ms, end_ms, 1.0, params)
+    t, y = roll.scene_level(rot, start_ms, end_ms, 1.0, params, deadband=deadband)
     step = np.diff(t, append=t[-1])
     return float(step[np.round(y) != 50].sum() / 1000)
 
 
-def report(label: str, rows: list, params, seen: dict) -> None:
+def report(label: str, rows: list, params, seen: dict, deadband: float = 0.0) -> None:
     n_total = len(rows)
     total_s = sum(dur for _, _, dur in rows)
     print(f"== {label}")
@@ -123,7 +124,7 @@ def report(label: str, rows: list, params, seen: dict) -> None:
         row[1] += dur
         if rot is not None:
             row[2] += rot.measured_s
-            row[3] += level_seconds(rot, p.scene.start_ms, p.scene.end_ms, params)
+            row[3] += level_seconds(rot, p.scene.start_ms, p.scene.end_ms, params, deadband)
             deltas += list(rot.delta)
             weights += [rot.step_ms / 1000] * len(rot.delta)
         else:
@@ -145,8 +146,8 @@ def report(label: str, rows: list, params, seen: dict) -> None:
         print("rotation |deg| percentiles (by seconds): " + " ".join(
             f"p{q}={d[order][np.searchsorted(cum, q / 100)]:.1f}" for q in (50, 75, 90, 95, 99)))
         signed = np.array(deltas)
-        print(f"signed: right (> {params.deadband:g}) {w[signed > params.deadband].sum():.0f} s, "
-              f"left (< -{params.deadband:g}) {w[signed < -params.deadband].sum():.0f} s")
+        print(f"signed: right (> {deadband:g}) {w[signed > deadband].sum():.0f} s, "
+              f"left (< -{deadband:g}) {w[signed < -deadband].sum():.0f} s")
 
 
 def subsampled(rows: list, params) -> None:

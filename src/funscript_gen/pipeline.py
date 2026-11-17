@@ -167,6 +167,7 @@ class PipelineOptions:
     # No hand-made roll was compared (too few moves with boxes in view, PLAN 2026-11-17); off, as the other axes.
     roll: bool = False
     roll_gain: float = 1.0  # points of roll per degree of rotation (at most roll.RollParams.max_swing)
+    roll_deadband: float = 0.0  # degrees of rotation from the initial axis below which roll stays 50 (0: every rotation counts)
     axes_follow: str = "opposite"  # "opposite" | "same"
     axes_merged: bool = False  # one file with all axes ("axes" key) instead of one file per axis
     scene_threshold: float = 30.0

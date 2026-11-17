@@ -263,6 +263,11 @@ OPTIONS: tuple[Opt, ...] = (
         show_if="roll", slider=(0, 3, 0.1),
         help="--roll: points of roll per degree of rotation (positive: the top of the axis leans further to the right)",
         ui=True),
+    Opt("roll_deadband", "float", 0.0, ("roll_deadband",), valid=(0, 30, False, False), group="output", row="roll",
+        show_if="roll", slider=(0, 15, 0.5),
+        help="--roll: degrees of rotation from the scene's initial axis below which roll stays 50 (0: every rotation "
+             "counts; only the degrees beyond it count)",
+        ui=True),
     Opt("axes_follow", "choice", "opposite", ("axes_follow",), group="output", control="segmented",
         values=("opposite", "same"),
         help="--pitch/--surge/--twist: opposite (the stroke goes up, the axis goes down; what most hand-made scripts do) | "

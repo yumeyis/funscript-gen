@@ -24,8 +24,9 @@ scene its angle varies half as much; PLAN 2026-11-17). A scene uses the source t
 direction (a line, so 170 and -10 degrees are 20 apart: angles are compared modulo 180 degrees, around the reference).
 The reference is the circular mean of the first `init_s` seconds of such windows from the first one that has
 `init_min_s` of them (like first_window). The angle is the slow component of the windows: a moving mean over
-`smooth_s`, then a dead band (`deadband` degrees: below it the roll stays at 50 so that the boxes' jitter stays out;
-the degrees above it count), the gain, and at most `max_swing` points either way.
+`smooth_s`, then a dead band (the setting PipelineOptions.roll_deadband, 0 by default: any rotation counts; with a
+value below it the roll stays at 50 so that the boxes' jitter stays out and the degrees above it count), the gain, and
+at most `max_swing` points either way.
 
 Where no angle is measured (the penis or the vulva is out of sight, no clear stroke) the last value holds for
 `hold_s` and then eases back to 50 over `ease_s` (the next measured angle eases in the same way); a gap shorter than
@@ -75,7 +76,6 @@ class RollParams:
     angle_ratio: float = 0.8  # share of the fast part's variance along the stroke direction that makes a window usable
     angle_min_stroke: float = 0.01  # frame diagonals: shortest stroke (5th to 95th percentile along the axis)
     smooth_s: float = 2.5  # the slow component: moving mean over this long
-    deadband: float = 5.0  # degrees of rotation below which roll is 50
     hold_s: float = 3.0  # without an angle the last one holds this long ...
     ease_s: float = 3.0  # ... then eases back to 50 over this long
     max_swing: int = 30  # most points either side of 50 (hand-made roll moves go 20..80)
@@ -567,16 +567,16 @@ def soft_deadband(delta: np.ndarray, deadband: float) -> np.ndarray:
     return np.sign(delta) * np.maximum(np.abs(delta) - deadband, 0.0)
 
 
-def scene_level(rot: Rotation | None, start_ms: float, end_ms: float, gain: float, p: RollParams = DEFAULT_PARAMS
-                ) -> tuple[np.ndarray, np.ndarray]:
+def scene_level(rot: Rotation | None, start_ms: float, end_ms: float, gain: float, p: RollParams = DEFAULT_PARAMS,
+                *, deadband: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """The roll level of one scene as a polyline (times, levels), one point per step_ms over start_ms..end_ms: 50 plus
-    `gain` points per degree of the rotation beyond the dead band (at most max_swing either way), where the angle is
+    `gain` points per degree of the rotation beyond the dead band `deadband` degrees, 0: all of it (at most max_swing either way), where the angle is
     measured; across a gap shorter than twice hold_s straight between the two sides; otherwise each side's last value
     holds for hold_s, then it eases to 50 over ease_s by a raised cosine. 50 throughout without a rotation."""
     grid = np.unique(np.concatenate([np.arange(start_ms, end_ms, p.step_ms), [end_ms]]))
     if rot is None or not len(rot.t_ms):
         return grid, np.full(len(grid), float(NEUTRAL))
-    d = soft_deadband(rot.delta, p.deadband)
+    d = soft_deadband(rot.delta, deadband)
     t = rot.t_ms
     hold, ease = p.hold_s * 1000.0, max(p.ease_s * 1000.0, 1.0)
     right = np.clip(np.searchsorted(t, grid), 0, len(t) - 1)
@@ -627,11 +627,11 @@ def join_levels(scenes: Sequence[tuple[float, float, tuple[np.ndarray, np.ndarra
 
 
 def roll_actions(scenes: Sequence[tuple[float, float, Rotation | None]], gain: float, start_ms: float, end_ms: float,
-                 p: RollParams = DEFAULT_PARAMS) -> list[Action]:
+                 p: RollParams = DEFAULT_PARAMS, *, deadband: float = 0.0) -> list[Action]:
     """The roll axis over start_ms..end_ms: `scenes` (start ms, end ms, rotation or None; every scene, those at 50
-    too) each as scene_level, joined (join_levels), rounded to whole points."""
+    too) each as scene_level (with the dead band `deadband`), joined (join_levels), rounded to whole points."""
     end_ms = max(end_ms, start_ms)
-    line = join_levels([(a, b, scene_level(r, a, b, gain, p)) for a, b, r in scenes], p)
+    line = join_levels([(a, b, scene_level(r, a, b, gain, p, deadband=deadband)) for a, b, r in scenes], p)
     grid = {float(start_ms), float(end_ms)}
     if len(line[0]):
         grid.update(float(x) for x in line[0] if start_ms <= x <= end_ms)

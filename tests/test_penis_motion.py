@@ -120,7 +120,7 @@ def test_the_level_follows_the_motions_rotation_where_the_boxes_give_nothing():
     plan = _plan(roll_motion=_motion(40, turn))
     script = Funscript([Action(0, 0), Action(39_999, 100)])
     acts = derive_axes(script, [plan], PipelineOptions(roll=True))["R1"].actions
-    assert max(a.pos for a in acts) == pytest.approx(75, abs=1.5)  # (30 - 5 degrees of dead band) x 1 point
+    assert max(a.pos for a in acts) == pytest.approx(80, abs=1.5)  # 30 degrees x 1 point (no dead band by default)
     assert acts[0].pos == 50 and min(a.pos for a in acts) >= 49
 
 
