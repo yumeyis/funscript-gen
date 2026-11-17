@@ -349,12 +349,6 @@ name = ""
 # zh-TW: 相同
 # en: Same
 "opt.axes_follow.choice.same" = ""
-# zh-TW: 多軸寫進同一個檔案
-# en: Write the axes into the same file
-"opt.axes_merged.label" = ""
-# zh-TW: 把多出來的軸放進主檔的 axes 欄位，不另存檔案；有些播放器只讀得到分開的檔案。
-# en: Puts the extra axes into the main file's axes list instead of separate files; some players only read separate files.
-"opt.axes_merged.info" = ""
 # zh-TW: 整體
 # en: Overall
 "opt.compute.label" = ""
@@ -1076,6 +1070,9 @@ name = ""
 # zh-TW: **{n}** 個動作點，
 # en: **{n}** actions, 
 "web.run.actions" = ""
+# zh-TW: 多軸：{axes} 的軸檔可個別下載，也可以下載含全部軸的合併檔（{merged}）。軸由行程推算，不是從畫面量測。
+# en: Multi-axis: the {axes} files can be downloaded one by one, or all axes in one merged file ({merged}). The axes are derived from the stroke, not measured from the picture.
+"web.run.axes_files" = ""
 
 # --- report ---
 # zh-TW: 方向把握

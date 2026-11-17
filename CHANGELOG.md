@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — Web UI 同時提供分開與合併的多軸下載（commit: `Offer separate and merged axis downloads together in the web UI`）
+- 目的：使用者要求產生的多軸腳本可以個別下載，也可以合併成一個檔案下載，且兩種方式同時顯示。
+- 修改：新增 `axes.save_both`／`download_files`／`merged_path`：Web UI 的產生與批次分頁一律寫出主檔、每軸一檔（`.pitch`／`.surge`）與含全部軸的 `<名稱>_merged.funscript`，下載框全部列出，摘要多一行說明；「多軸寫進同一個檔案」不再是 Web UI 的設定（CLI 與批次指令的 `--axes-merged` 照舊）；影片旁的副本不覆蓋非本程式寫的軸檔與合併檔；手動編輯與反轉後合併檔一併更新。
+- 驗證：`uv run pytest` 通過（新增 `save_both` 測試，Web UI 測試改成檢查三個檔案與合併檔內容）；主軸輸出沒有動。未在瀏覽器實際操作下載框。
+
 ## 2026-11-16 — 由行程推算俯仰與前後軸（commit: `Add pitch and surge axes derived from the stroke`）
 - 目的：使用者要求多軸腳本的產生；研究（8 段附一檔多軸人工腳本的素材）發現人工腳本的俯仰（R2）與前後（L1）多半是行程的相反縮小複本，擺動、側傾、扭轉幾乎一直在 50，畫面線索（光流、部位框）都不比行程本身更能解釋任何軸。
 - 修改：新增 `axes.py`、`--pitch`／`--surge`（倍率 0.5／0.35，預設關）、`--axes-follow opposite|same`、`--axes-merged`；CLI 與 Web UI 存腳本的地方都一併寫軸（Web UI 的下載框改成多檔）；新增 `tests/test_axes.py`、`scripts/experiments/multiaxis_cues.py`（`fit`、`eval` 重現研究的數字）；不採用的方法記在 PLAN 的已放棄的方案。

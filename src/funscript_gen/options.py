@@ -247,7 +247,7 @@ OPTIONS: tuple[Opt, ...] = (
              "same",
         ui=True),
     Opt("axes_merged", "bool", False, ("axes_merged",), group="output",
-        help="Write the axes into the funscript itself (an `axes` list) instead of one file per axis", ui=True),
+        help="Write the axes into the funscript itself (an `axes` list) instead of one file per axis (the web UI always offers both)"),
     # --- 運算裝置 ---
     Opt("compute", "choice", "auto", ("compute",), stage="analysis", group="device", control="segmented",
         values=_COMPUTE,

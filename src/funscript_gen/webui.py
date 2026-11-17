@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import gradio as gr
 
-from funscript_gen.axes import axis_path, derive_axes, output_files, save_script
+from funscript_gen.axes import axis_path, derive_axes, download_files, merged_path, save_both
 from funscript_gen.batch import VIDEO_SUFFIXES
 from funscript_gen.devices import DeviceError
 from funscript_gen.devices import check as check_devices
@@ -1095,11 +1095,10 @@ def save_job(job: Job) -> tuple[list[Path], dict[str, Funscript]]:
     did not make."""
     script = job.result.funscript
     axes = derive_axes(script, job.result.plans, job.opts)
-    merged = job.opts.axes_merged
-    written = save_script(script, axes, job.out_path, merged)
+    written = save_both(script, axes, job.out_path)
     if job.copy_to is not None:
-        save_script(script, axes if merged else {a: f for a, f in axes.items() if replaceable(axis_path(job.copy_to, a))},
-                    job.copy_to, merged)
+        keep = [p for p in (*(axis_path(job.copy_to, a) for a in axes), merged_path(job.copy_to)) if not replaceable(p)]
+        save_both(script, axes, job.copy_to, skip=keep)
     return written, axes
 
 
@@ -1110,6 +1109,8 @@ def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
     script = job.result.funscript
     written, axes = save_job(job)
     lines = [t("web.run.actions", n=len(script.actions)) + job.lines[0], *job.lines[1:]]
+    if axes:
+        lines.append(t("web.run.axes_files", axes=t("sep.list").join(axes), merged=merged_path(job.out_path).name))
     suspects = possibly_inverted(job.result)
     if suspects:
         lines.append(t("web.run.suspects", scenes=', '.join(map(str, suspects))))
@@ -1335,7 +1336,7 @@ def run(video_path, local_path, reference_file, previous, *values, progress=None
     out_dir = OUTPUT_DIR / time.strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{stem}.funscript"
-    save_script(result.funscript, derive_axes(result.funscript, result.plans, opts), out_path, opts.axes_merged)
+    save_both(result.funscript, derive_axes(result.funscript, result.plans, opts), out_path)
     output_store().purge_expired()  # never removes out_dir: it was just written
 
     reference = None
@@ -1416,7 +1417,7 @@ def run_batch_ui(files, local_paths, *values, progress=None):
     jobs: dict[str, Job] = {}
 
     def outputs(note: str = ""):
-        files_out = [str(p) for i in items if i.status == "done" for p in output_files(i.output, opts)]
+        files_out = [str(p) for i in items if i.status == "done" for p in download_files(i.output, opts)]
         return (gr.update(value=batch_rows(items), headers=batch_columns()), files_out or None,
                 note or batch_summary(items, out_dir), jobs, gr.update(choices=list(jobs), value=None))
 
@@ -1439,7 +1440,7 @@ def run_batch_ui(files, local_paths, *values, progress=None):
             frac, label = step(phase, t_ms)
             progress((k + frac) / n, desc=t("web.batch.item_progress", k=k + 1, n=n, name=name, label=label))
 
-        run_batch([item], opts, on_progress=on_progress, stopped=_cancel.is_set, keep_results=True)
+        run_batch([item], opts, on_progress=on_progress, stopped=_cancel.is_set, keep_results=True, all_files=True)
         if item.status == "done":
             lines = run_lines(item.result, item.seconds)
             copy_to = beside_copy(item.video, lines) if item.video in local else None

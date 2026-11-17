@@ -108,11 +108,30 @@ def test_the_options_build_and_round_trip():
     assert opts.pitch and not opts.surge and opts.pitch_gain == 0.4 and opts.axes_follow == "same" and opts.axes_merged
     back = values_of(opts)
     assert back["pitch"] and back["pitch_gain"] == 0.4 and back["axes_follow"] == "same" and back["axes_merged"]
-    assert {"pitch", "pitch_gain", "surge", "surge_gain", "axes_follow", "axes_merged"} <= {o.name for o in UI_OPTIONS}
+    assert {"pitch", "pitch_gain", "surge", "surge_gain", "axes_follow"} <= {o.name for o in UI_OPTIONS}
+    assert "axes_merged" not in {o.name for o in UI_OPTIONS}  # the web UI offers both ways at once
     assert not defaults()["pitch"] and not defaults()["surge"] and defaults()["axes_follow"] == "opposite"
     for bad in ({"pitch_gain": 0}, {"surge_gain": 1.5}, {"axes_follow": "up"}):
         with pytest.raises(OptionError):
             build(resolve(bad))
+
+
+def test_save_both_writes_every_download_and_skips_what_it_is_told(tmp_path):
+    from funscript_gen.axes import download_files, merged_path, save_both
+
+    script = Funscript([Action(0, 0), Action(500, 100), Action(1000, 0)], metadata={"title": "clip"})
+    opts = PipelineOptions(pitch=True, surge=True)
+    axes = derive_axes(script, [], opts)
+    out = tmp_path / "clip.funscript"
+    paths = save_both(script, axes, out)
+    assert paths == download_files(out, opts) == [out, tmp_path / "clip.surge.funscript", tmp_path / "clip.pitch.funscript",
+                                                  tmp_path / "clip_merged.funscript"]
+    assert all(p.exists() for p in paths) and merged_path(out) == paths[-1]
+    assert list(multiaxis.load_merged(paths[-1]).axes) == ["L1", "R2"]
+    assert save_both(script, {}, tmp_path / "plain.funscript") == [tmp_path / "plain.funscript"]
+    assert download_files(out, PipelineOptions()) == [out]
+    kept = tmp_path / "other.pitch.funscript"
+    assert kept not in save_both(script, axes, tmp_path / "other.funscript", skip=[kept]) and not kept.exists()
 
 
 def test_render_writes_the_axes_beside_the_script(tmp_path):
@@ -166,13 +185,17 @@ def test_the_web_ui_writes_and_offers_the_axes(tmp_path, monkeypatch):
     values = [form[n] for n in ui.FORM_NAMES]
     out = ui.run(None, str(video), None, None, *values, progress=lambda *a, **k: None)
     files, job = out[0], out[-2]
-    assert [p.rsplit("/", 1)[-1] for p in files] == ["clip.funscript", "clip.pitch.funscript"]
+    # one file per axis and the merged one are offered together
+    assert [p.rsplit("/", 1)[-1] for p in files] == ["clip.funscript", "clip.pitch.funscript", "clip_merged.funscript"]
     assert (tmp_path / "videos" / "clip.pitch.funscript").exists() and "R2" in out[4]  # beside the video; in the player
+    assert (tmp_path / "videos" / "clip_merged.funscript").exists() and "clip_merged.funscript" in out[1]
     ui.flip_scene(job, job.result.plans[0].scene.index)  # the axis is derived from the script as it is saved
     pitch = Funscript.load(job.out_path.with_name("clip.pitch.funscript"))
     stroke = Funscript.load(job.out_path)
     assert [a.pos for a in pitch.actions] == [round(max(0, min(100, 50 - 0.5 * a.pos))) for a in stroke.actions]
     assert Funscript.load(tmp_path / "videos" / "clip.pitch.funscript").actions == pitch.actions
+    merged = multiaxis.load_merged(job.out_path.with_name("clip_merged.funscript"))  # follows the flip too
+    assert merged.name == "clip" and merged.axes["R2"] == [{"at": a.at, "pos": a.pos} for a in pitch.actions]
     assert not (tmp_path / "videos" / "clip.surge.funscript").exists()
 
     Funscript([Action(0, 50)], metadata={"creator": "by hand"}).save(tmp_path / "videos" / "clip.pitch.funscript")

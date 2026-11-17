@@ -54,7 +54,7 @@ The motion in the picture first has to be assigned "which way is the push in". T
 | Bridging scene cuts | On by default: when the next scene does not continue the previous scene's rhythm at a cut, one repeat of the previous scene's motion is added so the cut does not stall or jerk (`--no-bridge` turns it off) |
 | Keep the height of slow motion (experimental) | `--scene-center`: in scenes without a clear rhythm, slow large strokes also keep their height |
 | Output settings | Output range (e.g. 40–90), stroke multiplier, maximum speed, minimum stroke size |
-| Pitch and surge axes | Off by default: `--pitch` (R2) and `--surge` (L1) also write `<name>.pitch.funscript` and `<name>.surge.funscript` (`--axes-merged` puts them into the same file). The two axes are derived from the stroke (position = 50 − gain × stroke; `--axes-follow same` for the same direction), not measured from the picture; sway, roll and twist are not generated. Hand-made multi-axis scripts mostly do this, but the gain and direction differ by author, so it does not make the stroke more accurate, and an axis is only as right as the stroke's direction |
+| Pitch and surge axes | Off by default: `--pitch` (R2) and `--surge` (L1) also write `<name>.pitch.funscript` and `<name>.surge.funscript` (`--axes-merged` puts them into the same file). The web UI always offers both downloads: one file per axis, and one merged file with all axes, `<name>_merged.funscript`. The two axes are derived from the stroke (position = 50 − gain × stroke; `--axes-follow same` for the same direction), not measured from the picture; sway, roll and twist are not generated. Hand-made multi-axis scripts mostly do this, but the gain and direction differ by author, so it does not make the stroke more accurate, and an axis is only as right as the stroke's direction |
 
 ### Other
 
@@ -329,7 +329,7 @@ uv run funscript-gen lang list
 | `--pitch/--no-pitch`, `--pitch-gain` | off / 0.5 | Also write a pitch axis (R2): 50 − gain × stroke, derived from the stroke |
 | `--surge/--no-surge`, `--surge-gain` | off / 0.35 | Also write a surge axis (L1), made the same way |
 | `--axes-follow` | opposite | How these axes go against the stroke: `opposite` or `same` |
-| `--axes-merged/--no-axes-merged` | off | Put the extra axes into the main file's `axes` instead of separate files |
+| `--axes-merged/--no-axes-merged` | off | Put the extra axes into the main file's `axes` instead of separate files (the web UI ignores it and offers both) |
 | `--fps` / `--scene-threshold` | 30 / 30 | Analysis frame rate; scene cut sensitivity (lower cuts more easily) |
 | `--flow-width` | 480 | The picture width of the optical flow computation (160–480); a portrait video narrower than this is not enlarged |
 | `--flow-workers` / `--ai-workers` | half the CPU cores / 8 from `.env` | Optical flow jobs at the same time (each up to 5 s, the output does not change) / AI requests sent at once |

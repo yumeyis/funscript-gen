@@ -288,7 +288,7 @@ src/funscript_gen/
   devices.py          運算裝置：光流、部位框、骨架用 GPU 或 CPU（Auto／GPU／CPU 的繼承與 GPU 偵測）
   report.py           訊號圖、鏡頭表、除錯資料（CLI 與 Web UI 共用）
   preview.py          預覽播放器（自成一體的 HTML／JS；多軸腳本的軸列）與工具分頁的多軸檢視頁
-  axes.py             由完成的行程推算其他軸（俯仰 R2、前後 L1；`--pitch`、`--surge`）與寫檔（每軸一個檔案或 `--axes-merged`）；純計算，不看影片與 AI
+  axes.py             由完成的行程推算其他軸（俯仰 R2、前後 L1；`--pitch`、`--surge`）與寫檔（CLI／批次：每軸一個檔案或 `--axes-merged`；Web UI：`save_both` 同時寫每軸一檔與 `_merged` 合併檔）；純計算，不看影片與 AI
   multiaxis.py        多軸腳本：從檔名與內容辨識（每軸一檔／一檔多軸）、合併、分割、帶入同資料夾的軸檔、備份與寫檔（預覽與「工具」分頁共用）
   cache.py            快取資料夾的用量與清除（`funscript-gen cache info／clear`；只清 ai、hashes、parts、poses，不動下載的模型）
   fileid.py           影片內容的 SHA-256（存在 hashes 快取），判斷是不是同一支影片

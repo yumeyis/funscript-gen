@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Literal
 
-from funscript_gen.axes import derive_axes, save_script
+from funscript_gen.axes import derive_axes, save_both, save_script
 from funscript_gen.devices import DeviceError
 from funscript_gen.pipeline import PipelineOptions, PipelineResult, generate
 from funscript_gen.pipeline import save_analysis as save
@@ -74,13 +74,16 @@ def run_batch(
     stopped: Callable[[], bool] = lambda: False,
     keep_results: bool = False,
     save_analysis: bool = False,
+    all_files: bool = False,
 ) -> list[BatchItem]:
     """Generate every item's script in turn and save it to its output. A video that fails is recorded and the next one
     runs (a step set to gpu without a usable GPU raises DeviceError instead); an existing output is kept (status "skipped") unless `overwrite`. When `stopped()` turns true (checked between
     videos, and after a video fails: a progress callback may raise to stop it) the rest are "cancelled".
     `on_progress(k, phase, t_ms)` gets generate()'s progress for item k. The analyses are kept only with `keep_results`
     (the web UI opens the results afterwards and may render them again). With `save_analysis` each analysis is also
-    saved beside its output as <name>.analysis.pkl (for `render` with other output settings)."""
+    saved beside its output as <name>.analysis.pkl (for `render` with other output settings). With `all_files` the axes
+    that are on are written both as separate files and as one merged file (`<name>_merged.funscript`), as the web UI offers
+    them; otherwise as --axes-merged says."""
     for k, item in enumerate(items):
         if stopped():
             item.status = "cancelled"
@@ -94,7 +97,11 @@ def run_batch(
                 progress = (lambda phase, t_ms, k=k: on_progress(k, phase, t_ms)) if on_progress else None
                 result = generate(item.video, opts, progress=progress)
                 item.output.parent.mkdir(parents=True, exist_ok=True)
-                save_script(result.funscript, derive_axes(result.funscript, result.plans, opts), item.output, opts.axes_merged)
+                axes = derive_axes(result.funscript, result.plans, opts)
+                if all_files:
+                    save_both(result.funscript, axes, item.output)
+                else:
+                    save_script(result.funscript, axes, item.output, opts.axes_merged)
                 if save_analysis and result.analysis is not None:
                     save(result.analysis, item.output.with_suffix(".analysis.pkl"))
                 item.status = "done"

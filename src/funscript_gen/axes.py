@@ -98,3 +98,37 @@ def save_script(script: Funscript, axes: dict[str, Funscript], path: str | Path,
             paths.append(axis_path(path, axis))
             axes[axis].save(paths[-1])
     return paths
+
+
+def merged_path(path: str | Path) -> Path:
+    """`video.funscript` -> `video_merged.funscript` (multiaxis reads a `_merged` name as the script `video`)."""
+    path = Path(path)
+    return path.with_name(f"{path.stem}{multiaxis.MERGED_TAIL}{path.suffix}")
+
+
+def save_both(script: Funscript, axes: dict[str, Funscript], path: str | Path, skip: Sequence[Path] = ()) -> list[Path]:
+    """The web UI's download set: the main script, one file per axis and the merged file with all of them
+    (`video_merged.funscript`), so each can be downloaded. Without axes only the main script. Files in `skip` are not
+    written (and not returned). Returns every path written, the main one first."""
+    path = Path(path)
+    script.save(path)
+    paths = [path]
+    if not axes:
+        return paths
+    for axis in multiaxis.AXIS_IDS[1:]:
+        target = axis_path(path, axis)
+        if axis in axes and target not in skip:
+            axes[axis].save(target)
+            paths.append(target)
+    target = merged_path(path)
+    if target not in skip:
+        save_script(script, axes, target, merged=True)
+        paths.append(target)
+    return paths
+
+
+def download_files(path: str | Path, opts: PipelineOptions) -> list[Path]:
+    """The files save_both writes for `path` with these settings (the main one first)."""
+    path = Path(path)
+    on = [axis for axis, _ in enabled(opts)]
+    return [path, *(axis_path(path, a) for a in on), *([merged_path(path)] if on else [])]
