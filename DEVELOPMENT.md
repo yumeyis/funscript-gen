@@ -79,6 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\smoke-test
 - **凍結的注意事項**：PyInstaller 第一次建置只用「全部收集」的 spec 就成功，沒有漏檔；新增依名稱載入資源的套件時要確認它被收進去（冒煙測試的頁面檢查會抓到 Gradio 與其相依套件的缺漏）。Gradio 的 `.py` 不能省（見上表），`numpy.f2py` 之類被其他套件碰到的模組不能排除。
 - **效能**（testhost 量測，2026-11-08）：解壓縮 2.3 秒；warm 的伺服器可連線 4.54 秒、CLI `--help` 1.07 秒（匯入 Gradio 1.9 秒、scipy 0.6 秒、建立頁面 1.1 秒，凍結不會改變這些）。視窗不等這些：`app.run` 在執行緒中啟動伺服器（`app.Startup`），主執行緒馬上開視窗顯示載入頁，伺服器好了再 `load_url`（視窗約 0.6 秒出現）。
 - 骨架模式不放進去：CUDA 版 PyTorch 約 2.5 GB，超過 GitHub Release 單一檔案 2 GB 的上限。
+- **播放器的 JS**：`tests/test_preview.py` 用 node 抽出函式、以假的全域變數單元測試（沒有 node 時略過）；整個播放器的操作（切換軸、在其他軸加點、`F`／`C`、新增軸、跨軸 `Ctrl+Z`、`getEdits`、影片可見與資訊列不被截掉）沒有放進測試，改到時用 headless Chromium 看：合成 WebM（ffmpeg `testsrc2`、`libvpx-vp9`）加支援 Range 的靜態伺服器（影片要能 seek），深色與淺色各跑一次，再用 Playwright 開真正的 Web UI（預覽分頁上傳影片與軸檔、改軸、儲存；產生分頁關掉 AI 跑合成影片）。播放器的 `getEdits` 回傳 `{"axes": {...}, "relink": [...]}`，伺服器端是 `webui.parse_axis_edits`。
 - 圖形介面的視窗（WebView2）只能在有桌面的工作階段中開啟，SSH 與 CI 無法測試，冒煙測試只檢查伺服器（`--ui none`）。頁面端的拖放流程用 headless Chromium 驗證（模擬 drop 事件後呼叫 `fgDropped`），`app.drop_handler` 用假視窗做單元測試；視窗本身（啟動、原生對話框、拖放、多軸工具、切換語言、關閉後結束）2026-11-13 由使用者在 testhost 的桌面上照檢查清單確認過（見 PLAN）。改到 `app.py`、拖放或對話框時要再請使用者在桌面上確認；沒有 WebView2 時改開瀏覽器的路徑仍未實機驗證。
 ## 版本與發布
 
@@ -288,7 +289,7 @@ src/funscript_gen/
   config.py           .env 設定與 provider 建立
   devices.py          運算裝置：光流、部位框、骨架用 GPU 或 CPU（Auto／GPU／CPU 的繼承與 GPU 偵測）
   report.py           訊號圖、鏡頭表、除錯資料（CLI 與 Web UI 共用）
-  preview.py          預覽播放器（自成一體的 HTML／JS；多軸腳本的軸列）與工具分頁的多軸檢視頁
+  preview.py          預覽播放器（自成一體的 HTML／JS；多軸腳本：目前的軸在大時間軸、其他軸是軸列，全部軸都能編輯）與工具分頁的多軸檢視頁
   axes.py             由完成的行程推算其他軸（俯仰 R2、前後 L1、扭轉 R0；`--pitch`、`--surge`、`--twist`）與寫檔（CLI／批次：每軸一個檔案或 `--axes-merged`；Web UI：`save_both` 同時寫每軸一檔與 `merged/` 資料夾中同名的合併檔）；純計算，不看影片與 AI
   multiaxis.py        多軸腳本：從檔名與內容辨識（每軸一檔／一檔多軸）、合併、分割、帶入同資料夾的軸檔、備份與寫檔（預覽與「工具」分頁共用）
   cache.py            快取資料夾的用量與清除（`funscript-gen cache info／clear`；只清 ai、hashes、parts、poses，不動下載的模型）

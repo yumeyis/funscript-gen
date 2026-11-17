@@ -287,7 +287,8 @@ def build() -> gr.Blocks:
                     pv_flip = ui(gr.Button, value=L("web.flip"), size="sm", scale=0)
                     pv_save = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0)
                     pv_msg = ui(gr.Markdown, value=L("web.pv.help"), elem_id="pv-msg")
-                pv_out = ui(gr.File, label=L("web.pv.out"))
+                pv_out = ui(gr.File, label=L("web.pv.out"), file_count="multiple")
+                pv_merged = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
                 pv_scenes = ui(gr.Dataframe,
                     label=L("web.pv.scenes"),
                     interactive=False, wrap=True,
@@ -530,7 +531,7 @@ def build() -> gr.Blocks:
         for button in (tool_merge, tool_split):
             button.click(tool_run, inputs=[tool_plan, tool_where, tool_out, tool_keep],
                          outputs=[tool_result, tool_files]).success(tool_cleared, outputs=[tool_in, *tool_inspected])
-        pv_outputs = [pv_player, pv_job, pv_out, pv_msg, pv_scenes]
+        pv_outputs = [pv_player, pv_job, pv_out, pv_merged, pv_msg, pv_scenes]
         pv_js = _PLAYER_TIME_JS.format(id="pv-player")
         if not LOCAL_FILES:
             pv_video.upload(preview_video_uploaded, inputs=pv_video, outputs=[pv_video, pv_script, pv_msg])

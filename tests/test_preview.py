@@ -215,3 +215,74 @@ def test_upside_down_mirrors_the_selected_actions_within_their_own_range():
     # 90, 30, 70 lie within 30..90: mirrored around 60 they become 30, 90, 50; the ends outside stay
     assert out[0] == [10, 30, 90, 50, 5]
     assert out[1] == [10, 30, 40, 50, 40] and out[2] == 1 and out[3] == 1 and out[4] is True
+
+
+def test_the_player_data_for_editing_other_axes():
+    fs = Funscript([Action(0, 0), Action(1000, 100)])
+    doc = player_html("/media/abc", fs, axes={"R2": fs, "L1": fs}, manual_axes={"L1"}, auto_axes=["R2", "L1"],
+                      axis_follow={"R2": (0.7, "same")})
+    data = _data(doc)
+    assert [(a["id"], a["manual"]) for a in data["axes"]] == [("R2", False), ("L1", True)]
+    assert data["axis_auto"] is True and data["auto_axes"] == ["R2", "L1"]
+    assert [c["id"] for c in data["catalog"]] == ["L1", "L2", "R0", "R1", "R2", "V0", "V1", "A0", "A1", "A2"]
+    assert data["axis_follow"]["R2"] == {"gain": 0.7, "follow": "same"} and data["axis_follow"]["R1"] == {"gain": 0.5, "follow": "opposite"}
+    for ident in ("axissel", "axistools", "follow", "neutral", "relink"):
+        assert f'id="{ident}"' in doc
+    help_box = re.search(r'<div id="help">(.*?)</div>', doc, re.S).group(1)
+    assert "切換軸" in help_box and "跟隨主軸" in help_box and "@@" not in doc
+    plain = _data(player_html("/media/abc", fs))  # the 預覽 tab: no automatic axes
+    assert plain["axis_auto"] is False and plain["auto_axes"] == [] and plain["axes"] == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_follow_the_stroke_is_the_formula_of_axes_coupled():
+    from funscript_gen.axes import coupled
+
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    fns = "".join(re.search(rf"function {f}\(.*?\n}}\n", doc, re.S).group(0) for f in ("followOf", "followed"))
+    positions = [0, 1, 25, 50, 77, 100]
+    for gain, follow in ((0.5, "opposite"), (0.35, "opposite"), (0.7, "same"), (1.0, "same"), (2.0, "opposite")):
+        script = (f"const DATA = {{axis_follow: {{R2: {{gain: {gain}, follow: '{follow}'}}}}}};{fns}"
+                  f"console.log(JSON.stringify({positions}.map(p => [followed('R2', {{pos: p}}), followed('X', {{pos: p}})])))")
+        out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+        want = [a.pos for a in coupled([Action(0, p) for p in positions], gain, follow, 0, 100)]
+        # JS rounds a half up, Python's round() to even: the two differ by one at an exact half only
+        near = lambda got, exp: all(abs(g - e) <= 1 for g, e in zip(got, exp)) and sum(g != e for g, e in zip(got, exp)) <= 1
+        assert near([o[0] for o in out], want)
+        assert near([o[1] for o in out], [a.pos for a in coupled([Action(0, p) for p in positions], 0.5, "opposite", 0, 100)])  # unknown: 0.5
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_follow_and_neutral_replace_the_actions_of_the_span_in_the_current_axis():
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    fns = "".join(re.search(rf"function {f}\(.*?\n}}\n", doc, re.S).group(0)
+                  for f in ("timeRange", "followOf", "followed", "followStroke", "neutralize"))
+    fns += re.search(r"const inRange = .*?\n", doc).group(0)
+    script = f"""
+    const DATA = {{axis_follow: {{R2: {{gain: 0.5, follow: "opposite"}}}}}};
+    const MAIN = "L0", L0 = [0, 1000, 2000, 3000, 4000, 5000].map((at, k) => ({{at, pos: k % 2 ? 100 : 0}}));
+    let curId = "R2", editing = false, selected = new Set(), snaps = 0, edits = 0, time = 3.5;
+    const video = {{get currentTime() {{ return time; }}}}, sceneList = [{{at: 0}}, {{at: 3000}}];
+    const sceneAt = t => sceneList.filter(s => s.at <= t).pop(), sceneEnd = s => s.at === 0 ? 3000 : 6000, duration = () => 6000;
+    const setEditing = on => {{ editing = on; }}, snapshot = () => {{ snaps++; }}, edited = () => {{ edits++; }};
+    let acts = [{{at: 0, pos: 50}}, {{at: 3200, pos: 60}}, {{at: 4400, pos: 30}}, {{at: 5900, pos: 50}}];
+    {fns}
+    const out = [];
+    followStroke();  // the scene playing: 3000..6000, the L0 actions at 3000, 4000, 5000
+    out.push(acts.map(a => [a.at, a.pos]));
+    neutralize();
+    out.push(acts.map(a => [a.at, a.pos]));
+    editing = true; selected = new Set([L0[1], L0[3]]);  // a selected span: 1000..3000, both ends in it
+    acts = [{{at: 500, pos: 10}}, {{at: 1500, pos: 20}}, {{at: 3000, pos: 30}}, {{at: 3100, pos: 40}}];
+    followStroke();
+    out.push(acts.map(a => [a.at, a.pos]));
+    curId = "L0"; const before = JSON.stringify(acts); followStroke(); neutralize();  // not on the main axis
+    out.push(before === JSON.stringify(acts), snaps, edits, editing, selected.size);
+    console.log(JSON.stringify(out));
+    """
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    # L0 is 100 at 3000 and 5000 -> 0 (50 - 0.5 * 100) and 0 at 4000 -> 50; the actions outside the scene stay
+    assert out[0] == [[0, 50], [3000, 0], [4000, 50], [5000, 0]]
+    assert out[1] == [[0, 50], [3000, 50], [5999, 50]]  # a hold: the scene's start to just before the next
+    assert out[2] == [[500, 10], [1000, 0], [2000, 50], [3000, 0], [3100, 40]]  # 1000..3000 inclusive; 500 and 3100 stay
+    assert out[3:] == [True, 3, 3, True, 0]

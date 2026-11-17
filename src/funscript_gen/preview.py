@@ -11,7 +11,7 @@ import re
 
 from funscript_gen import i18n
 from funscript_gen.export.funscript import Funscript
-from funscript_gen.multiaxis import MAIN_AXIS
+from funscript_gen.multiaxis import AXIS_IDS, MAIN_AXIS
 
 AXIS_STRIP_PX = 62  # what one axis strip adds to the player: its canvas (58 px) and the gap
 
@@ -64,6 +64,10 @@ canvas.axis { height: 58px; }
 #help { display: none; flex-wrap: wrap; gap: 4px 16px; padding: 4px 8px; border: 1px solid var(--line);
         border-radius: 6px; font-variant-numeric: tabular-nums; }
 body.editing #help { display: flex; }
+.multi { display: none; }
+body.axes-on .multi { display: inline; }
+#info select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--grid);
+               border-radius: 4px; padding: 0 2px; }
 body.editing #timeline { outline: 2px solid var(--line); cursor: crosshair; }
 body.editing #bar { cursor: ns-resize; }
 </style>
@@ -87,6 +91,12 @@ body.editing #bar { cursor: ns-resize; }
     <button id="nextcheck" title="@@preview.nextcheck_title@@">@@preview.nextcheck@@</button>
     <label title="@@preview.edit_title@@">
       <input type="checkbox" id="editon"> @@preview.edit@@<span id="iedit"></span></label>
+    <label id="axisbox" style="display:none" title="@@preview.axis_title@@">@@preview.axis@@ <select id="axissel"></select>
+      <span class="multi">@@preview.axis_keys@@</span></label>
+    <span id="axistools" style="display:none">
+      <button class="small" id="follow" title="@@preview.follow_title@@">@@preview.follow@@</button>
+      <button class="small" id="neutral" title="@@preview.neutral_title@@">@@preview.neutral@@</button>
+      <button class="small" id="relink" title="@@preview.relink_title@@" style="display:none">@@preview.relink@@</button></span>
     <span title="@@preview.scale_title@@">@@preview.scale@@
       <button class="small" id="scaledown">−</button><button class="small" id="scaleup">+</button>
       @@preview.scale_keys@@<b id="iscale"></b></span>
@@ -117,6 +127,8 @@ body.editing #bar { cursor: ns-resize; }
     <span>@@preview.help.peaks@@</span>
     <span>@@preview.help.scope@@</span>
     <span>@@preview.help.mirror@@</span>
+    <span class="multi">@@preview.help.axes@@</span>
+    <span class="multi">@@preview.help.axis_tools@@</span>
     <span>@@preview.help.undo@@</span>
     <span>@@preview.help.save@@</span>
   </div>
@@ -125,12 +137,19 @@ body.editing #bar { cursor: ns-resize; }
 const DATA = __DATA__;
 const I18N = __I18N__;  // the language pack's preview.js.* texts
 function T(key, p) { let s = I18N[key] || key; for (const k in p || {}) s = s.split("{" + k + "}").join(p[k]); return s; }
-const acts = DATA.actions, axes = DATA.axes, ref = DATA.reference, scenes = DATA.scenes, sceneList = DATA.scene_list;
+// The axes of the script: the main one (L0) and the others, in the order of DATA.catalog. One of them is the current
+// axis: its actions (`acts`) are in the timeline and the editing tools work on them; the others are strips.
+const L0 = DATA.actions, ref = DATA.reference, scenes = DATA.scenes, sceneList = DATA.scene_list;
+const MAIN = "L0", multi = DATA.axes.length > 0;
+const axisInfo = [{ id: MAIN, label: DATA.main_label.slice(MAIN.length + 1), actions: L0, manual: false }, ...DATA.axes];
+for (const a of axisInfo) a.orig = JSON.stringify(a.actions);  // to tell an axis that was edited from one that was edited back
+let acts = L0, curId = MAIN;  // acts: the current axis's action array, changed in place, never replaced
 const checks = sceneList.filter(x => (x.check || x.unsure) && !x.flipped);  // possibly upside down or no evidence for the direction, not flipped since
 const hasRegions = sceneList.some(x => x.region);
 const video = document.getElementById("video");
 const tl = document.getElementById("timeline"), ov = document.getElementById("overview");
-const axCanvas = Array.from(document.querySelectorAll("canvas.axis"));
+let axCanvas = Array.from(document.querySelectorAll("canvas.axis"));  // one strip per axis that is not the current one
+let stripAxes = axisInfo.slice(1);  // the axes the strips show, in the same order
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 let windowS = 10;
 
@@ -188,7 +207,7 @@ function setup(c) {
   return [g, r.width, r.height];
 }
 function duration() {
-  const last = Math.max(acts.length ? acts[acts.length - 1].at : 0, ref.length ? ref[ref.length - 1].at : 0);
+  const last = Math.max(L0.length ? L0[L0.length - 1].at : 0, ref.length ? ref[ref.length - 1].at : 0);
   return isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : last + 1000;
 }
 
@@ -230,14 +249,20 @@ function drawTimeline(t) {
     g.beginPath(); g.moveTo(x(s), h - 10); g.lineTo(x(s), h); g.stroke();
     g.fillText(fmt(s).replace(/\.\d+$/, ""), x(s) + 2, h - 2);
   }
-  if (axes.length) { g.fillStyle = css("--text"); g.font = "600 11px system-ui"; g.fillText(DATA.main_label, 30, 12); }
+  if (multi) {
+    g.fillStyle = css("--text"); g.font = "600 11px system-ui";
+    g.fillText(axisTitle(curAxis()) + (editing ? T("preview.js.editing") : ""), 30, 12);
+  }
   g.fillStyle = css("--check");
   for (const s of checks) { const a = x(s.at), b = x(sceneEnd(s)); if (b > 0 && a < w) g.fillRect(a, 0, b - a, h); }
   g.setLineDash([4, 4]); g.strokeStyle = css("--scene");
   for (const s of scenes) if (s > t0 && s < t1) { g.beginPath(); g.moveTo(x(s), 0); g.lineTo(x(s), h); g.stroke(); }
   g.setLineDash([]);
-  drawSeries(g, ref, t0, t1, x, y, css("--ref"), 1.2, false);
-  drawSeries(g, acts, t0, t1, x, y, css("--line"), 2, true);
+  if (curId === MAIN) drawSeries(g, ref, t0, t1, x, y, css("--ref"), 1.2, false);
+  else {  // the stroke as the faint guide of another axis
+    g.globalAlpha = .35; drawSeries(g, L0, t0, t1, x, y, css("--line"), 1.2, false); g.globalAlpha = 1;
+  }
+  drawSeries(g, acts, t0, t1, x, y, css(curId === MAIN ? "--line" : "--axis"), 2, true);
   if (editing && selected.size) {
     g.strokeStyle = css("--text"); g.lineWidth = 2;
     for (const a of selected) if (a.at >= t0 && a.at <= t1) { g.beginPath(); g.arc(x(a.at), y(a.pos), 7, 0, 2 * Math.PI); g.stroke(); }
@@ -255,25 +280,38 @@ function drawTimeline(t) {
   g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.stroke();
 }
 
-// The other axes of a multi-axis script: one strip each under the timeline, in the same time window and with the same
-// cursor. They are shown, not edited.
+// The axes that are not the current one: one strip each under the timeline, in the same time window and with the same
+// cursor. Clicking a strip's label makes its axis the current one.
+function curAxis() { return axisInfo.find(a => a.id === curId); }
+function axisTitle(a) { return a.id + " " + a.label; }
+function axisKey(a) { const k = axisInfo.indexOf(a); return k < 9 ? String(k + 1) + " " : ""; }
+function axisStatus(a) {  // only where the axes are derived from the stroke (the 產生 tab)
+  if (!DATA.axis_auto || a.id === MAIN) return "";
+  if (relinked.has(a.id)) return T("preview.js.relinked");
+  if (a.manual || a.added || touched.has(a.id)) return T("preview.js.manual");
+  return T(touched.has(MAIN) ? "preview.js.auto_pending" : "preview.js.auto");
+}
 function drawAxes(t) {
-  if (!axes.length) return;
+  if (!stripAxes.length) return;
   const { t0, t1, x } = geom(t);
-  axes.forEach((ax, k) => {
-    const [g, w, h] = setup(axCanvas[k]), pad = 6, y = p => pad + (1 - p / 100) * (h - 2 * pad);
+  stripAxes.forEach((ax, k) => {
+    const c = axCanvas[k], [g, w, h] = setup(c), pad = 6, y = p => pad + (1 - p / 100) * (h - 2 * pad);
+    const color = css(ax.id === MAIN ? "--line" : "--axis");
     g.clearRect(0, 0, w, h);
     g.strokeStyle = css("--grid"); g.lineWidth = 1;
     for (const p of [0, 50, 100]) { g.beginPath(); g.moveTo(0, y(p)); g.lineTo(w, y(p)); g.stroke(); }
-    drawSeries(g, ax.actions, t0, t1, x, y, css("--axis"), 1.8, false);
+    drawSeries(g, ax.actions, t0, t1, x, y, color, 1.8, false);
     g.strokeStyle = css("--cursor"); g.lineWidth = 2;
     g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.stroke();
     const p = posAt(ax.actions, t);
-    if (p !== null) { g.fillStyle = css("--axis"); g.beginPath(); g.arc(w / 2, y(p), 4, 0, 2 * Math.PI); g.fill(); }
-    const label = ax.id + " " + ax.label + "  " + (p === null ? "-" : Math.round(p));
+    if (p !== null) { g.fillStyle = color; g.beginPath(); g.arc(w / 2, y(p), 4, 0, 2 * Math.PI); g.fill(); }
+    const status = axisStatus(ax);
+    const label = axisKey(ax) + axisTitle(ax) + "  " + (p === null ? "-" : Math.round(p)) + (status ? "  " + status : "");
     g.font = "600 11px system-ui";
-    g.globalAlpha = .85; g.fillStyle = css("--panel"); g.fillRect(28, 2, g.measureText(label).width + 8, 15); g.globalAlpha = 1;
+    const lw = g.measureText(label).width + 8;
+    g.globalAlpha = .85; g.fillStyle = css("--panel"); g.fillRect(28, 2, lw, 15); g.globalAlpha = 1;
     g.fillStyle = css("--text"); g.fillText(label, 32, 13);
+    c._label = [28, 28 + lw, 2, 17];  // where a click switches to this axis
   });
 }
 
@@ -285,15 +323,15 @@ function drawOverview(t) {
     const off = document.createElement("canvas"), d = window.devicePixelRatio || 1;
     off.width = Math.round(w * d); off.height = Math.round(h * d);
     const o = off.getContext("2d"); o.setTransform(d, 0, 0, d, 0, 0);
-    for (let i = 1; i < acts.length; i++) {
-      const a = acts[i - 1], b = acts[i];
+    for (let i = 1; i < L0.length; i++) {
+      const a = L0[i - 1], b = L0[i];
       const v = Math.abs(b.pos - a.pos) / Math.max(1, b.at - a.at) * 1000;
       o.fillStyle = speedColor(v);
       const x0 = a.at / dur * w, x1 = Math.max(x0 + 0.5, b.at / dur * w);
       o.fillRect(x0, 0, x1 - x0, h);
     }
     o.strokeStyle = "rgba(255,255,255,.55)"; o.lineWidth = 1; o.beginPath();
-    acts.forEach((a, i) => { const px = a.at / dur * w, py = 2 + (1 - a.pos / 100) * (h - 4); i ? o.lineTo(px, py) : o.moveTo(px, py); });
+    L0.forEach((a, i) => { const px = a.at / dur * w, py = 2 + (1 - a.pos / 100) * (h - 4); i ? o.lineTo(px, py) : o.moveTo(px, py); });
     o.stroke();
     heat = { w, dur, canvas: off };
   }
@@ -351,10 +389,10 @@ const fill = document.getElementById("barfill"), refm = document.getElementById(
 function frame() {
   if (!tl.getBoundingClientRect().width) { requestAnimationFrame(frame); return; }  // hidden (other tab): nothing to draw
   const t = video.currentTime * 1000;
-  const p = posAt(acts, t), rp = posAt(ref, t);
+  const p = posAt(acts, t), rp = curId === MAIN ? posAt(ref, t) : null;  // the reference is the main axis's
   fill.style.height = p === null ? "0" : p + "%";
   val.textContent = p === null ? "-" : Math.round(p);
-  if (rp !== null) { refm.style.display = "block"; refm.style.bottom = `calc(${rp}% - 1px)`; }
+  if (rp !== null) { refm.style.display = "block"; refm.style.bottom = `calc(${rp}% - 1px)`; } else refm.style.display = "none";
   document.getElementById("itime").textContent = fmt(t);
   document.getElementById("ipos").textContent = p === null ? "-" : Math.round(p) + (rp !== null ? T("preview.js.reference", {n: Math.round(rp)}) : "");
   document.getElementById("ispeed").textContent = Math.round(speedAt(acts, t));
@@ -368,16 +406,26 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
-// Editing: the actions are changed in place; window.getEdits() gives them to the page around the player (the
-// 儲存編輯 / 反轉 buttons), or null when nothing changed.
+// Editing: the actions of the current axis are changed in place; window.getEdits() gives the axes that were edited to
+// the page around the player (the 儲存編輯 / 反轉 buttons), or null when nothing changed.
 // The selection is a set of the action objects themselves, so it survives the inserts and deletes around it.
 let editing = false, selected = new Set(), drag = null, band = null, pan = null, barDrag = null, held = false, dirty = 0;
-const undo = [], editOn = document.getElementById("editon");
-function edited() {
+// touched: the axes edited since the player was made; relinked: those given back to the automatic derivation. undo is
+// shared by all the axes: each entry has the axis, its actions before the edit and whether it was relinked ({axis,
+// added} for an axis added: undoing it removes the axis).
+const undo = [], touched = new Set(), relinked = new Set(), editOn = document.getElementById("editon");
+function edited(axis = curId) {  // axis: the one that changed (null: none did, only a flag)
   dirty++; heat = null;
+  const a = axisInfo.find(x => x.id === axis);
+  if (a) {  // an axis back to what it was when the player was made is not edited
+    if (a.added || JSON.stringify(a.actions) !== a.orig) touched.add(a.id); else touched.delete(a.id);
+    relinked.delete(a.id);
+  }
   document.getElementById("iedit").textContent = T("preview.js.unsaved");
+  syncAxisUI();
 }
-function snapshot() { undo.push(acts.map(a => ({ ...a }))); if (undo.length > 200) undo.shift(); }
+function pushUndo(entry) { undo.push(entry); if (undo.length > 200) undo.shift(); }
+function snapshot() { pushUndo({ axis: curId, actions: acts.map(a => ({ ...a })), relinked: relinked.has(curId) }); }
 function setEditing(on) { editing = on; editOn.checked = on; document.body.classList.toggle("editing", on); if (!on) selected.clear(); }
 function select(...as) { selected = new Set(as.filter(Boolean)); }
 function selectedIdx() { return acts.map((a, k) => selected.has(a) ? k : -1).filter(k => k >= 0); }
@@ -411,7 +459,12 @@ function moveLimits(idx) {
   });
   return [lo, hi];
 }
-window.getEdits = () => dirty ? acts.map(a => [a.at, a.pos]) : null;
+window.getEdits = () => {
+  const out = {};
+  for (const a of axisInfo) if (touched.has(a.id)) out[a.id] = a.actions.map(p => [p.at, p.pos]);
+  const relink = axisInfo.filter(a => relinked.has(a.id)).map(a => a.id);
+  return dirty && (Object.keys(out).length || relink.length) ? { axes: out, relink } : null;
+};
 editOn.addEventListener("change", () => setEditing(editOn.checked));
 tl.addEventListener("contextmenu", e => e.preventDefault());
 tl.addEventListener("mousedown", e => {
@@ -511,7 +564,17 @@ function editKey(e) {  // true when the key was an editing command
     edited(); return true;
   }
   if ((e.key === "z" || e.key === "Z") && (e.ctrlKey || e.metaKey)) {
-    if (undo.length) { acts.splice(0, acts.length, ...undo.pop()); selected.clear(); edited(); }
+    if (undo.length) {
+      const u = undo.pop();
+      if (!axisInfo.some(a => a.id === u.axis)) return true;
+      if (u.added) { removeAxis(u.axis); edited(null); }
+      else {
+        switchAxis(u.axis);  // to the axis that is put back, so the change can be seen
+        acts.splice(0, acts.length, ...u.actions); selected.clear(); edited(u.axis);
+        if (u.relinked) relinked.add(u.axis);
+        syncAxisUI();
+      }
+    }
     return true;
   }
   if (e.key === "a" || e.key === "A" || e.key === "Insert") {
@@ -614,6 +677,138 @@ function levelScene(top) {
   edited();
 }
 
+// Axes. The tools above work on the current axis; these change which one it is, and make an axis from the stroke.
+// Follow the stroke and neutral work on a span of time (the actions of another axis do not line up with the main
+// axis's): the span of the selected actions (two or more, while editing), otherwise the scene playing.
+function timeRange() {
+  if (editing && selected.size > 1) {
+    const ats = [...selected].map(a => a.at);
+    return { t0: Math.min(...ats), t1: Math.max(...ats), last: true };
+  }
+  const sc = sceneAt(video.currentTime * 1000);
+  return { t0: sc ? sc.at : 0, t1: sc ? sceneEnd(sc) : Infinity, last: false };  // last: t1 is in the span
+}
+const inRange = (r, a) => a.at >= r.t0 && (r.last ? a.at <= r.t1 : a.at < r.t1);
+function followOf(id) { return DATA.axis_follow[id] || { gain: 0.5, follow: "opposite" }; }
+// The stroke as another axis: n = the stroke's position, "opposite" gives 50 - gain * n, "same" 50 + gain * (n - 50)
+// (axes.coupled's, without its rest scenes), within 0..100.
+function followed(id, a) {
+  const { gain, follow } = followOf(id), n = a.pos;
+  return Math.round(Math.min(100, Math.max(0, follow === "same" ? 50 + gain * (n - 50) : 50 - gain * n)));
+}
+// The actions of the current axis in the span become one per action of the stroke in it, following it.
+function followStroke() {
+  if (curId === MAIN) return;
+  const r = timeRange(), src = L0.filter(a => inRange(r, a));
+  if (!src.length) return;
+  setEditing(true); snapshot();
+  const keep = acts.filter(a => !inRange(r, a));
+  acts.splice(0, acts.length, ...[...keep, ...src.map(a => ({ at: a.at, pos: followed(curId, a) }))].sort((a, b) => a.at - b.at));
+  selected.clear(); edited();
+}
+// The actions of the current axis in the span become a hold at 50: two points, at its start and its end.
+function neutralize() {
+  if (curId === MAIN) return;
+  const r = timeRange();
+  const t0 = Math.round(r.t0), t1 = isFinite(r.t1) ? Math.round(r.t1) - (r.last ? 0 : 1) : Math.round(duration());
+  setEditing(true); snapshot();
+  const keep = acts.filter(a => !inRange(r, a)), hold = [{ at: t0, pos: 50 }];
+  if (t1 > t0) hold.push({ at: t1, pos: 50 });
+  acts.splice(0, acts.length, ...[...keep, ...hold].sort((a, b) => a.at - b.at));
+  selected.clear(); edited();
+}
+// Back to the automatic axis (the 產生 tab): the hand-made one is dropped when the script is saved.
+function relinkAxis() {
+  const a = curAxis();
+  if (!canRelink(a)) return;
+  snapshot(); relinked.add(a.id); edited(null);
+}
+function canRelink(a) {
+  return DATA.axis_auto && a.id !== MAIN && DATA.auto_axes.includes(a.id) && !relinked.has(a.id)
+         && (a.manual || touched.has(a.id));
+}
+function switchAxis(id) {
+  const a = axisInfo.find(x => x.id === id);
+  if (!a || id === curId) return;
+  curId = id; acts = a.actions;
+  selected.clear(); scaled = null; band = null; drag = null; barDrag = null;  // a selection belongs to its axis
+  layoutStrips(); syncAxisUI();
+}
+function addAxis(id) {
+  const c = DATA.catalog.find(x => x.id === id);
+  if (!c || axisInfo.some(a => a.id === id)) return;
+  pushUndo({ axis: id, added: true });
+  const info = { id, label: c.label, actions: L0.map(a => ({ at: a.at, pos: followed(id, a) })), manual: false, added: true, orig: "" };
+  axisInfo.push(info);
+  const order = x => x === MAIN ? -1 : DATA.catalog.findIndex(c => c.id === x);
+  axisInfo.sort((a, b) => order(a.id) - order(b.id));
+  setEditing(true);
+  switchAxis(id); edited(id);
+}
+function removeAxis(id) {  // an added axis that is undone
+  const k = axisInfo.findIndex(a => a.id === id);
+  if (k < 0) return;
+  if (curId === id) switchAxis(MAIN);
+  axisInfo.splice(k, 1); touched.delete(id); relinked.delete(id);
+  layoutStrips(); syncAxisUI();
+}
+// The strips are the axes that are not the current one; the video gives them room (the player's height is fixed).
+function wireStrip(c) {  // the strips take the same wheel zoom and click-to-seek as the timeline
+  c.addEventListener("wheel", zoom, { passive: false });
+  c.addEventListener("click", e => {
+    const r = c.getBoundingClientRect(), t = video.currentTime * 1000, x = e.clientX - r.left, y = e.clientY - r.top;
+    const k = axCanvas.indexOf(c), l = c._label;
+    if (l && k >= 0 && k < stripAxes.length && x >= l[0] && x <= l[1] && y >= l[2] && y <= l[3]) { switchAxis(stripAxes[k].id); return; }
+    video.currentTime = Math.max(0, (t + (x / r.width - 0.5) * windowS * 1000) / 1000);
+  });
+}
+function layoutStrips() {
+  stripAxes = axisInfo.filter(a => a.id !== curId);
+  const box = document.getElementById("axes");
+  while (axCanvas.length > stripAxes.length) axCanvas.pop().remove();
+  while (axCanvas.length < stripAxes.length) {
+    const c = document.createElement("canvas");
+    c.className = "axis"; c.title = axCanvas.length ? axCanvas[0].title : tl.title;
+    box.append(c); axCanvas.push(c); wireStrip(c);
+  }
+  video.style.maxHeight = `calc(100vh - 380px - ${DATA.strip_px * stripAxes.length}px)`;
+}
+const axisSel = document.getElementById("axissel");
+let selSig = "";
+function syncAxisUI() {  // the dropdown, and the buttons that depend on the current axis
+  if (!multi) return;
+  const cur = curAxis(), main = curId === MAIN, sig = curId + axisInfo.map(a => a.id);
+  if (sig !== selSig) {  // rebuilt only when the axes or the current one changed
+    selSig = sig; axisSel.textContent = "";
+    axisInfo.forEach(a => {
+      const o = document.createElement("option");
+      o.value = a.id; o.textContent = axisKey(a) + axisTitle(a); o.selected = a.id === curId;
+      axisSel.append(o);
+    });
+    const missing = DATA.catalog.filter(c => !axisInfo.some(a => a.id === c.id));
+    if (missing.length) {
+      const g = document.createElement("optgroup"); g.label = T("preview.js.add_axis");
+      for (const c of missing) {
+        const o = document.createElement("option");
+        o.value = "add:" + c.id; o.textContent = c.id + " " + c.label; g.append(o);
+      }
+      axisSel.append(g);
+    }
+  }
+  document.getElementById("axistools").style.display = main ? "none" : "inline";
+  document.getElementById("relink").style.display = canRelink(cur) ? "" : "none";
+}
+if (multi) {
+  document.body.classList.add("axes-on");
+  document.getElementById("axisbox").style.display = "inline";
+  axisSel.addEventListener("change", () => {
+    const v = axisSel.value;
+    if (v.startsWith("add:")) addAxis(v.slice(4)); else switchAxis(v);
+    selSig = ""; syncAxisUI(); axisSel.blur();  // the choice goes back to the current axis; keep the keys for the player
+  });
+  syncAxisUI();
+}
+
 // Playback speed, kept for the next player (it is rebuilt after a flip or a save).
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 function setRate(r) {
@@ -631,22 +826,21 @@ function zoom(e) {
   document.getElementById("iwin").textContent = windowS.toFixed(windowS < 10 ? 1 : 0);
 }
 tl.addEventListener("wheel", zoom, { passive: false });
-for (const c of axCanvas) {  // the strips take the same wheel zoom and click-to-seek as the timeline
-  c.addEventListener("wheel", zoom, { passive: false });
-  c.addEventListener("click", e => {
-    const r = c.getBoundingClientRect(), t = video.currentTime * 1000;
-    video.currentTime = Math.max(0, (t + ((e.clientX - r.left) / r.width - 0.5) * windowS * 1000) / 1000);
-  });
-}
+for (const c of axCanvas) wireStrip(c);
 ov.addEventListener("click", e => {
   const r = ov.getBoundingClientRect();
   video.currentTime = (e.clientX - r.left) / r.width * duration() / 1000;
 });
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT" && e.target.type !== "checkbox") return;
+  if ((e.target.tagName === "INPUT" && e.target.type !== "checkbox") || e.target.tagName === "SELECT") return;
   const t = video.currentTime * 1000;
   if (e.key === "e" || e.key === "E") { if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); setEditing(!editing); } return; }
   if (editing && editKey(e)) { e.preventDefault(); return; }
+  if (multi && !e.ctrlKey && !e.metaKey && !e.altKey) {  // 1-9: the axes in order; F and C: the tools for other axes
+    if (/^[1-9]$/.test(e.key)) { e.preventDefault(); if (axisInfo[+e.key - 1]) switchAxis(axisInfo[+e.key - 1].id); return; }
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); followStroke(); return; }
+    if (e.key === "c" || e.key === "C") { e.preventDefault(); neutralize(); return; }
+  }
   if (e.key === " ") { e.preventDefault(); video.paused ? video.play() : video.pause(); }
   else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
     e.preventDefault();
@@ -666,7 +860,8 @@ document.addEventListener("keydown", e => {
 });
 for (const [id, f] of [["scaledown", () => scaleScene(false)], ["scaleup", () => scaleScene(true)],
                        ["prevscene", () => jumpScene(false)], ["nextscene", () => jumpScene(true)],
-                       ["mirror", mirrorScene], ["settop", () => levelScene(true)], ["setbot", () => levelScene(false)],
+                       ["mirror", mirrorScene], ["follow", followStroke], ["neutral", neutralize], ["relink", relinkAxis],
+                       ["settop", () => levelScene(true)], ["setbot", () => levelScene(false)],
                        ["slower", () => stepRate(false)], ["faster", () => stepRate(true)]]) {
   const b = document.getElementById(id);
   b.addEventListener("click", () => { f(); b.blur(); });  // keep the space key for play / pause
@@ -877,23 +1072,36 @@ def player_html(
     unsure: list[int] | None = None,
     regions: dict[int, dict] | None = None,
     axes: dict[str, Funscript] | None = None,
+    manual_axes: set[str] | None = None,
+    axis_follow: dict[str, tuple[float, str]] | None = None,
+    auto_axes: list[str] | None = None,
 ) -> str:
     """`scene_list`: (start ms, number, flipped) per scene, shown under the player and drawn as cuts when
     `scene_starts_ms` is not given. `checks`: numbers of the scenes to check by hand (possibly upside down), `unsure`: those whose direction has no evidence, shaded
     while not flipped, with a button to jump from one to the next. `start_ms` / `play`: where to resume when the
     player is rebuilt. `regions`: per scene number, the region its motion was analysed in, drawn over the video
     (see scene_regions). `axes`: the other axes of a multi-axis script by id (L1, R1, ...), drawn as strips under the
-    timeline (the editing tools work on `script`, the main axis, only)."""
+    timeline; any of them (and the main axis) can be made the one in the timeline, where the editing tools work on it.
+    `axis_follow`: per axis id (gain, "opposite" | "same") of the "follow the stroke" tool. `auto_axes`: the 產生 tab's
+    axes that are derived from the stroke again at every save (None in the 預覽 tab, where every axis is the user's
+    own); `manual_axes`: those of its axes that were edited by hand and so are not derived any more."""
     if scene_list and scene_starts_ms is None:
         scene_starts_ms = [s for s, _, _ in scene_list]
+    follow = {a: (0.5, "opposite") for a in AXIS_IDS[1:]} | (axis_follow or {})
     data = {
         "actions": _actions(script),
         "reference": _actions(reference),
         "scenes": [round(s) for s in (scene_starts_ms or []) if s > 0],
         "scene_list": [{"at": round(s), "i": i, "flipped": bool(f), "check": i in set(checks or []), "unsure": i in set(unsure or []),
                         "region": (regions or {}).get(i)} for s, i, f in sorted(scene_list or [])],
-        "axes": [{"id": a, "label": axis_label(a), "actions": _actions(fs)} for a, fs in (axes or {}).items()],
+        "axes": [{"id": a, "label": axis_label(a), "actions": _actions(fs), "manual": a in (manual_axes or ())}
+                 for a, fs in (axes or {}).items()],
         "main_label": f"{MAIN_AXIS} {axis_label(MAIN_AXIS)}",
+        "catalog": [{"id": a, "label": axis_label(a)} for a in AXIS_IDS[1:]],  # every axis a script can have
+        "axis_follow": {a: {"gain": g, "follow": f} for a, (g, f) in follow.items()},
+        "axis_auto": auto_axes is not None,
+        "auto_axes": list(auto_axes or []),
+        "strip_px": AXIS_STRIP_PX,
         "fps": fps or 30.0,
         "start_ms": max(0.0, float(start_ms)),
         "play": bool(play),

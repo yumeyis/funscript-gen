@@ -16,7 +16,8 @@ from urllib.parse import quote
 
 import gradio as gr
 
-from funscript_gen.axes import MERGED_DIR, axis_path, derive_axes, download_files, merged_path, save_both
+from funscript_gen.axes import (MERGED_DIR, axis_path, derive_axes, download_files, enabled, follow_table, merged_path,
+                                save_both)
 from funscript_gen.batch import VIDEO_SUFFIXES
 from funscript_gen.devices import DeviceError
 from funscript_gen.devices import check as check_devices
@@ -630,18 +631,26 @@ def register_media(path: str | Path) -> str:
 def preview(video: Path, script: Funscript, reference: Funscript | None = None, scene_list=None,
             start_ms: float = 0.0, play: bool = False, checks: list[int] | None = None,
             regions: dict[int, dict] | None = None, axes: dict[str, Funscript] | None = None,
-            unsure: list[int] | None = None) -> str:
+            unsure: list[int] | None = None, manual_axes: set[str] | None = None,
+            opts: PipelineOptions | None = None, auto: bool = False) -> str:
+    """The player for `script` and its other axes. `auto`: the axes come from the 產生 tab, where the ones not edited
+    by hand are derived again at every save (`opts` are its settings, `manual_axes` the axes edited by hand); without
+    it (the 預覽 tab) every axis is the user's own file."""
     try:
         fps = probe(video).fps
     except Exception:  # noqa: BLE001 - only used for frame stepping
         fps = 30.0
+    opts = opts or PipelineOptions()
     return iframe(player_html(register_media(video), script, reference, fps=fps, scene_list=scene_list,
-                              start_ms=start_ms, play=play, checks=checks, unsure=unsure, regions=regions, axes=axes),
+                              start_ms=start_ms, play=play, checks=checks, unsure=unsure, regions=regions, axes=axes,
+                              manual_axes=manual_axes, axis_follow=follow_table(opts),
+                              auto_axes=[a for a, _ in enabled(opts)] if auto else None),
                   height=880 + AXIS_STRIP_PX * len(axes or {}))
 
 
 # The 反轉 / 儲存編輯 buttons under the players read where the video is, and the actions edited in the player
-# (getEdits: [[at, pos], ...], null when unchanged), from the player's iframe (srcdoc: same origin).
+# (getEdits: {"axes": {"L0": [[at, pos], ...], ...}, "relink": [...]}, null when unchanged), from the player's iframe
+# (srcdoc: same origin).
 # The first argument is the job state, which the server takes from the session whatever is returned for it.
 _PLAYER_TIME_JS = """(job, t, play, edits) => {{
   const f = document.querySelector('#{id} iframe');
@@ -652,19 +661,55 @@ _PLAYER_TIME_JS = """(job, t, play, edits) => {{
 }}"""
 
 
-def parse_edits(payload: str | None) -> list | None:
-    """The actions edited in a player (JSON [[at ms, pos], ...]), sorted, positions within 0..100, one per time;
-    None when nothing was edited."""
+@dataclass
+class AxisEdits:
+    """What a player's getEdits holds: the main axis if it was edited, the other axes edited (by axis id), and the
+    axes to give back to the automatic derivation (產生 tab only)."""
+    main: list | None = None
+    axes: dict[str, list] = field(default_factory=dict)
+    relink: set[str] = field(default_factory=set)
+
+    def __bool__(self) -> bool:
+        return self.main is not None or bool(self.axes) or bool(self.relink)
+
+    def count(self) -> int:
+        """How many actions were edited, over all the axes."""
+        return len(self.main or []) + sum(len(a) for a in self.axes.values())
+
+
+def _edited_actions(pairs) -> list:
     from funscript_gen.export.funscript import Action
 
-    if not payload:
-        return None
-    try:
-        pairs = json.loads(payload)
-        acts = {int(round(float(at))): int(round(min(100.0, max(0.0, float(pos))))) for at, pos in pairs if float(at) >= 0}
-    except (ValueError, TypeError) as e:
-        raise gr.Error(t("web.err.edits_unreadable", e=e))
+    acts = {int(round(float(at))): int(round(min(100.0, max(0.0, float(pos))))) for at, pos in pairs if float(at) >= 0}
     return [Action(at, pos) for at, pos in sorted(acts.items())]
+
+
+def parse_axis_edits(payload: str | None) -> AxisEdits:
+    """The edits of a player (JSON {"axes": {"L0": [[at ms, pos], ...], "R2": ...}, "relink": ["L1"]}; the old
+    [[at, pos], ...] is the main axis alone): each axis sorted, positions within 0..100, one action per time. Axes the
+    program does not know are left out."""
+    if not payload:
+        return AxisEdits()
+    try:
+        data = json.loads(payload)
+        if isinstance(data, list):
+            return AxisEdits(main=_edited_actions(data))
+        edits = AxisEdits()
+        for axis, pairs in (data.get("axes") or {}).items():
+            if axis == multiaxis.MAIN_AXIS:
+                edits.main = _edited_actions(pairs)
+            elif axis in multiaxis.AXIS_SUFFIX:
+                edits.axes[axis] = _edited_actions(pairs)
+        edits.relink = {a for a in data.get("relink") or [] if a in multiaxis.AXIS_SUFFIX}
+    except (ValueError, TypeError, AttributeError) as e:
+        raise gr.Error(t("web.err.edits_unreadable", e=e))
+    return edits
+
+
+def parse_edits(payload: str | None) -> list | None:
+    """The actions edited in a player for the main axis, sorted, positions within 0..100, one per time; None when it
+    was not edited."""
+    return parse_axis_edits(payload).main
 
 
 def hand_edited(script: Funscript, actions: list) -> Funscript:
@@ -873,7 +918,7 @@ def preview_files(video_path, script_file, reference_file, use_reference=False, 
 
             diffs = frame_diffs(video, on_frame=on_frame)
     except Cancelled:
-        return (gr.update(), None, gr.update(), t("web.pv.cancelled"), gr.update())
+        return (gr.update(), None, gr.update(), gr.update(), t("web.pv.cancelled"), gr.update())
     except Exception as e:  # noqa: BLE001
         raise gr.Error(t("web.err.video_unreadable", e=e))
     pos = [a.pos for a in script.actions] or [0, 100]
@@ -883,8 +928,8 @@ def preview_files(video_path, script_file, reference_file, use_reference=False, 
         job.split(float(scene_threshold))
     else:  # no scene detection: the whole video is one scene
         job.starts, job.ends, job.continued = [0.0], [duration], [False]
-    return (preview(video, script, reference, job.scene_list(), axes=axes), job, gr.update(value=None), preview_summary(job),
-            preview_table(job))
+    return (preview(video, script, reference, job.scene_list(), axes=axes), job, gr.update(value=None),
+            gr.update(value=None), preview_summary(job), preview_table(job))
 
 
 def preview_files_whole(video_path, script_file, reference_file, use_reference=False, scene_threshold=30.0,
@@ -893,21 +938,39 @@ def preview_files_whole(video_path, script_file, reference_file, use_reference=F
                          split_scenes_on=False)
 
 
+def _preview_apply(job: PreviewJob, edits: str) -> int | None:
+    """Take the actions edited in the player (every axis) into the job; how many, None when nothing was edited."""
+    ed = parse_axis_edits(edits)
+    if not ed:
+        return None
+    if ed.main is not None:
+        job.script = hand_edited(job.script, ed.main)
+    for axis, acts in ed.axes.items():
+        job.axes[axis] = hand_edited(job.axes.get(axis, job.script), acts)
+    return ed.count()
+
+
+def _preview_write(job: PreviewJob) -> tuple[list[str], list[str] | None]:
+    """Write the script and its axes (and, with axes, the file holding all of them) to the output: (the main file and
+    the axis files, the merged file or None)."""
+    written = save_both(job.script, job.axes, _preview_out(job))
+    merged = [str(p) for p in written if p.parent.name == MERGED_DIR]
+    return [str(p) for p in written if p.parent.name != MERGED_DIR], merged or None
+
+
 def preview_rescene(job: PreviewJob | None, threshold: float, t_ms: float, play: bool, edits: str = ""):
     """預覽 tab: split the scenes again at another threshold (no decoding). Unsaved edits are saved first, as a flip
     does, since the player is rebuilt."""
     if job is None:
-        return gr.update(), job, gr.update(), t("web.pv.load_first_hint"), gr.update()
+        return gr.update(), job, gr.update(), gr.update(), t("web.pv.load_first_hint"), gr.update()
     if job.diffs is None:
-        return gr.update(), job, gr.update(), t("web.pv.no_scenes_hint"), gr.update()
-    acts = parse_edits(edits)
-    if acts is not None:
-        job.script = hand_edited(job.script, acts)
-        job.script.save(_preview_out(job))
+        return gr.update(), job, gr.update(), gr.update(), t("web.pv.no_scenes_hint"), gr.update()
+    saved = _preview_apply(job, edits) is not None
     job.split(float(threshold))
-    msg = preview_summary(job) + (t("web.pv.saved_first") if acts is not None else "")
+    msg = preview_summary(job) + (t("web.pv.saved_first") if saved else "")
+    out, merged = _preview_write(job) if saved or job.out_path else (gr.update(), gr.update())  # the same files again
     return (preview(job.video, job.script, job.reference, job.scene_list(), max(0.0, t_ms), play, axes=job.axes), job,
-            str(job.out_path) if job.out_path else gr.update(), msg, preview_table(job))
+            out, merged, msg, preview_table(job))
 
 
 def _preview_out(job: PreviewJob) -> Path:
@@ -919,16 +982,15 @@ def _preview_out(job: PreviewJob) -> Path:
 
 
 def preview_save(job: PreviewJob | None, t_ms: float, play: bool, edits: str = ""):
-    """預覽 tab: write the actions edited in the player."""
+    """預覽 tab: write the actions edited in the player (every axis)."""
     if job is None:
         raise gr.Error(t("web.err.load_preview_first"))
-    acts = parse_edits(edits)
-    if acts is None:
-        return gr.update(), job, gr.update(), t("web.msg.no_edits"), gr.update()
-    job.script = hand_edited(job.script, acts)
-    job.script.save(_preview_out(job))
-    return (preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes), job, str(job.out_path),
-            t("web.pv.saved_edits", n=len(acts)), preview_table(job))
+    n = _preview_apply(job, edits)
+    if n is None:
+        return gr.update(), job, gr.update(), gr.update(), t("web.msg.no_edits"), gr.update()
+    out, merged = _preview_write(job)
+    return (preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes), job, out, merged,
+            t("web.pv.saved_edits", n=n), preview_table(job))
 
 
 def preview_flip(job: PreviewJob | None, t_ms: float, play: bool, edits: str = ""):
@@ -943,24 +1005,22 @@ def preview_flip(job: PreviewJob | None, t_ms: float, play: bool, edits: str = "
 def preview_flip_row(job: PreviewJob | None, t_ms: float, play: bool, edits: str, evt: gr.SelectData):
     """A click in the 預覽 tab's scene table: flips the row's scene when it is in the flip column."""
     if job is None or evt.index is None or evt.index[1] != PREVIEW_COLUMNS.index(FLIP_COLUMN):
-        return (gr.update(),) * 5
+        return (gr.update(),) * 6
     return _preview_flip_scene(job, int(evt.row_value[0]), max(0.0, t_ms if t_ms is not None else 0.0), bool(play),
                                edits)
 
 
 def _preview_flip_scene(job: PreviewJob, k: int, t_ms: float, play: bool, edits: str = ""):
-    acts = parse_edits(edits)
-    if acts is not None:  # unsaved edits: keep them
-        job.script = hand_edited(job.script, acts)
+    _preview_apply(job, edits)  # unsaved edits: keep them
     end = job.ends[k] if k < len(job.ends) else float("inf")
-    job.script = mirror_span(job.script, job.starts[k], end, job.lo, job.hi)
+    job.script = mirror_span(job.script, job.starts[k], end, job.lo, job.hi)  # the other axes stay as they are
     job.flipped ^= {k}
-    job.script.save(_preview_out(job))
+    out, merged = _preview_write(job)
     msg = t("web.flipped_scene" if k in job.flipped else "web.unflipped_scene", k=k,
             start=format(job.starts[k] / 1000, ".1f"), end=format(end / 1000, ".1f"),
             flips=", ".join(map(str, sorted(job.flipped))) or t("web.none"))
-    return (preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes), job, str(job.out_path), msg,
-            preview_table(job))
+    return (preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes), job, out, merged,
+            msg, preview_table(job))
 
 
 # --- 工具 tab: merge the axis files of a multi-axis script into one file, or split such a file ----------------------
@@ -1084,17 +1144,20 @@ class Job:
     edited: bool = False  # actions edited in the player: flips mirror the edited script instead of rebuilding it
     copy_to: Path | None = None  # also written here (beside a local video), kept up to date like out_path
     local: bool = False  # the video was given by its path, not uploaded
+    axis_manual: dict[str, Funscript] = field(default_factory=dict)  # axes edited by hand: they replace the derived ones
 
     def scene_list(self) -> list[tuple[float, int, bool]]:
         return [(p.scene.start_ms, p.scene.index, p.flipped) for p in self.result.plans]
 
 
 def save_job(job: Job) -> tuple[list[Path], dict[str, Funscript]]:
-    """Write the job's current script and the axes derived from it to its output (and its copy beside the video);
-    returns the files of the output and the axes. A copy beside the video never replaces an axis file funscript-gen
+    """Write the job's current script and its axes (derived from it, except those edited by hand) to its output (and
+    its copy beside the video); returns the files of the output and the axes. A copy beside the video never replaces an axis file funscript-gen
     did not make."""
     script = job.result.funscript
     axes = derive_axes(script, job.result.plans, job.opts)
+    if job.axis_manual:  # the axes edited by hand stay as they are, also those the settings do not make
+        axes = {a: job.axis_manual.get(a, axes.get(a)) for a in multiaxis.AXIS_IDS[1:] if a in axes or a in job.axis_manual}
     written = save_both(script, axes, job.out_path)
     if job.copy_to is not None:
         keep = [merged_path(job.copy_to), *(p for p in (axis_path(job.copy_to, a) for a in axes) if not replaceable(p))]  # the merged file has the main file's name: not beside the video
@@ -1111,6 +1174,8 @@ def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
     lines = [t("web.run.actions", n=len(script.actions)) + job.lines[0], *job.lines[1:]]
     if axes:
         lines.append(t("web.run.axes_files", axes=t("sep.list").join(axes)))
+    if job.axis_manual:
+        lines.append(t("web.run.axes_manual", axes=t("sep.list").join(a for a in multiaxis.AXIS_IDS[1:] if a in job.axis_manual)))
     suspects = possibly_inverted(job.result)
     if suspects:
         lines.append(t("web.run.suspects", scenes=', '.join(map(str, suspects))))
@@ -1133,7 +1198,8 @@ def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
                        wiggle=format(WIGGLE, ".0f"), f1_clean=format(w.f1, ".2f")))
     fig = plot_result(job.result, job.reference)
     player = preview(job.video, script, job.reference, job.scene_list(), start_ms, play, suspects,
-                     scene_regions(job.result.plans), axes=axes, unsure=unsure)
+                     scene_regions(job.result.plans), axes=axes, unsure=unsure, manual_axes=set(job.axis_manual),
+                     opts=job.opts, auto=True)
     merged = [str(p) for p in written if p.parent.name == MERGED_DIR]
     return ([str(p) for p in written if p.parent.name != MERGED_DIR], "\n\n".join(lines), fig,
             gr.update(value=scene_rows(job.result), headers=scene_headers()), player, merged or None)
@@ -1172,13 +1238,20 @@ def flip_from_table(job: Job | None, t_ms: float, play: bool, edits: str, evt: g
 
 
 def apply_edits(job: Job, edits: str) -> int | None:
-    """Take the actions edited in the player into the job's script; their number, or None when nothing changed."""
-    acts = parse_edits(edits)
-    if acts is None:
+    """Take the actions edited in the player into the job's script (the main axis) and its manual axes; how many
+    actions were edited, or None when nothing changed. An axis edited by hand stays as it is when the script changes
+    (the derived axes follow it); one given back (`relink`) is derived again."""
+    ed = parse_axis_edits(edits)
+    if not ed:
         return None
-    job.result.funscript = hand_edited(job.result.funscript, acts)
-    job.edited = True
-    return len(acts)
+    if ed.main is not None:
+        job.result.funscript = hand_edited(job.result.funscript, ed.main)
+        job.edited = True
+    for axis, acts in ed.axes.items():
+        job.axis_manual[axis] = hand_edited(job.result.funscript, acts)
+    for axis in ed.relink:
+        job.axis_manual.pop(axis, None)
+    return ed.count()
 
 
 def save_edits(job: Job | None, t_ms: float, play: bool, edits: str = ""):

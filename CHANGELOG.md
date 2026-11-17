@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 播放器可以編輯每一個軸（commit: `Edit every axis of a multi-axis script in the player`）
+- 目的：使用者要求多軸腳本不只能編輯主軸；設計見 `docs/design-multiaxis-editing.md`。
+- 修改：預覽播放器一次編輯一個軸（大時間軸是目前的軸，其他軸在軸列；數字鍵 `1`–`9`、點軸列的名稱或「軸」下拉切換；既有的編輯工具全部作用於目前的軸；編輯其他軸時淡色畫出主軸），新增 `F` 跟隨主軸、`C` 歸中、「＋ 新增軸…」與跨軸共用的 `Ctrl+Z`；`getEdits` 改回傳 `{axes, relink}`（`webui.parse_axis_edits`）。「產生」分頁手動編輯過的軸存在 `Job.axis_manual`，覆蓋 `derive_axes`（軸列標「自動」／「手動」，「恢復自動」改回推算）；「預覽」分頁存檔寫出主檔、每軸一檔與 `merged/` 合併檔，並多一個下載欄位。語言包新增 18 個 key。
+- 驗證：`uv run pytest` 通過（新增 `parse_axis_edits`、手動軸覆蓋與恢復、預覽存軸檔、沒有手動軸時輸出逐位元組相同、`F`／`C` 的節點測試）；headless Chromium（合成影片、深色與淺色）與真實的 Web UI（預覽與產生分頁）操作過；偵測、訊號與輸出邏輯沒改，沒有跑驗證分數。
+
 ## 2026-11-17 — 由行程推算扭轉軸（commit: `Add a twist axis derived from runs of shallow strokes`）
 - 目的：使用者要求依人工腳本的扭轉軸寫演算法產生扭轉軸（R0）。
 - 修改：`axes.twist`：連續至少兩下的淺行程（半行程幅度 ≤ `--twist-shallow` 30）每一下扭轉來回一次（行程低點 50 + `--twist-amount` 25、高點 50 − 25，`--axes-follow same` 對調），其他時間 50；新設定 `--twist`（預設關）在 CLI、批次與 Web UI 都寫 `<名稱>.twist.funscript` 或合併檔；實驗腳本 `scripts/experiments/twist_rule.py`。

@@ -161,7 +161,7 @@ def test_preview_of_local_paths(tmp_path, monkeypatch):
     video = _cuts_video(tmp_path / "v.mp4")
     script = tmp_path / "v.funscript"
     Funscript([Action(500, 20), Action(1000, 90)]).save(script)
-    _, job, _, _, _ = ui.preview_files(f'"{video}"', str(script), "", False, 30.0)
+    _, job, _, _, _, _ = ui.preview_files(f'"{video}"', str(script), "", False, 30.0)
     assert job.video == video and job.name == "v"
     with pytest.raises(gr.Error, match="找不到 funscript"):
         ui.preview_files(str(video), str(tmp_path / "gone.funscript"), "", False, 30.0)
@@ -455,26 +455,26 @@ def test_preview_of_a_multi_axis_script_with_local_paths(tmp_path, monkeypatch):
     video = _cuts_video(tmp_path / "v.mp4")
     main = _script(tmp_path / "v.funscript", [(500, 20), (1000, 90)])
     roll = _script(tmp_path / "v.roll.funscript", [(0, 5), (1000, 50)])
-    player, job, _, msg, _ = ui.preview_files(str(video), str(main), "", False, 30.0, str(roll))
+    player, job, _, _, msg, _ = ui.preview_files(str(video), str(main), "", False, 30.0, str(roll))
     assert list(job.axes) == ["R1"] and "R1" in msg and "多軸腳本" in msg
-    assert "(Roll)" in player  # the strip's label is in the player's data
+    assert '&quot;axes&quot;:[{&quot;id&quot;:&quot;R1&quot;' in player  # the strip is in the player's data
     assert job.name == "v" and [a.pos for a in job.script.actions] == [20, 90]  # editing and flips work on L0
     # the same through the script box alone (several files, as the web server's upload gives them)
     monkeypatch.setattr(ui, "LOCAL_FILES", False)
-    _, job, _, _, _ = ui.preview_files([str(video)], [str(roll), str(main)], None, False, 30.0)
+    _, job, _, _, _, _ = ui.preview_files([str(video)], [str(roll), str(main)], None, False, 30.0)
     assert list(job.axes) == ["R1"] and job.name == "v"
     # a one-file multi-axis script shows its own axes
     merged = _script(tmp_path / "m.funscript", [(0, 1), (900, 9)], axes=[{"id": "L2", "actions": [{"at": 0, "pos": 4}]}])
-    _, job, _, _, _ = ui.preview_files([str(video)], str(merged), None, False, 30.0)
+    _, job, _, _, _, _ = ui.preview_files([str(video)], str(merged), None, False, 30.0)
     assert list(job.axes) == ["L2"]
     # the flip keeps the axes in the player
     player, *_ = ui.preview_flip(job, 100.0, False, "")
-    assert "(Surge)" not in player and "(Sway)" in player
+    assert '&quot;axes&quot;:[{&quot;id&quot;:&quot;L2&quot;' in player  # the axes of the script, not the whole catalog
     # axis files with no main file cannot be previewed; a single axis file is a script as it is
     _script(tmp_path / "v.sway.funscript", [(0, 1)])
     with pytest.raises(gr.Error, match="主軸"):
         ui.preview_files([str(video)], [str(roll), str(tmp_path / "v.sway.funscript")], None, False, 30.0)
-    _, job, _, _, _ = ui.preview_files([str(video)], str(roll), None, False, 30.0)
+    _, job, _, _, _, _ = ui.preview_files([str(video)], str(roll), None, False, 30.0)
     assert job.axes == {} and job.name == "v.roll"
     with pytest.raises(gr.Error, match="找不到 funscript"):
         monkeypatch.setattr(ui, "LOCAL_FILES", True)

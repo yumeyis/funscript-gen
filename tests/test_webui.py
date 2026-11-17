@@ -4,6 +4,11 @@ import subprocess
 import sys
 import time
 
+import html
+import json
+import re
+from pathlib import Path
+
 import gradio as gr
 import pytest
 
@@ -253,11 +258,11 @@ def test_preview_tab_flip_mirrors_within_the_scripts_range(tmp_path, monkeypatch
     monkeypatch.setattr(ui, "OUTPUT_DIR", tmp_path)
     script = Funscript([Action(100, 20), Action(500, 90), Action(1100, 20), Action(1500, 90)])
     job = ui.PreviewJob(tmp_path / "v.mp4", script, None, [0.0, 1000.0], [1000.0, 2000.0], 20, 90, "v")
-    player, job, path, msg, table = ui.preview_flip(job, 1200.0, True)
-    assert [a.pos for a in Funscript.load(path).actions] == [20, 90, 90, 20] and "鏡頭 1" in msg
+    player, job, path, _, msg, table = ui.preview_flip(job, 1200.0, True)
+    assert [a.pos for a in Funscript.load(path[0]).actions] == [20, 90, 90, 20] and "鏡頭 1" in msg
     assert '&quot;play&quot;:true' in player and '&quot;start_ms&quot;:1200.0' in player
     ui.preview_flip(job, 1200.0, False)
-    assert [a.pos for a in Funscript.load(path).actions] == [20, 90, 20, 90] and not job.flipped
+    assert [a.pos for a in Funscript.load(path[0]).actions] == [20, 90, 20, 90] and not job.flipped
 
 
 def test_flip_buttons_read_the_player_time():
@@ -291,17 +296,17 @@ def test_preview_tab_lists_the_scenes_and_splits_again_without_decoding(tmp_path
     video = _cuts_video(tmp_path / "v.mp4")
     script = tmp_path / "v.funscript"
     Funscript([Action(t, 10 if k % 2 else 90) for k, t in enumerate(range(100, 6000, 500))]).save(script)
-    player, job, out, msg, table = ui.preview_files(str(video), str(script), None, False, 30.0)
+    player, job, out, _, msg, table = ui.preview_files(str(video), str(script), None, False, 30.0)
     rows = table["value"]
     assert table["headers"] == ui.preview_headers() and len(rows) == 2 and len(job.starts) == 2
     assert rows[1][1] == 2.0 and rows[1][4] > 30.0 and rows[1][5] == 8 and rows[1][6] == "⇅"
     assert "偵測到 **2** 個鏡頭" in msg
     monkeypatch.setattr(ui, "frame_diffs", lambda *a, **k: pytest.fail("decoded again"))
-    player, job, out, msg, table = ui.preview_rescene(job, 5.0, 4500.0, True, "")
+    player, job, out, _, msg, table = ui.preview_rescene(job, 5.0, 4500.0, True, "")
     assert len(job.starts) == 3 and "偵測到 **3** 個鏡頭" in msg and "切換強度接近門檻" not in str(table["value"])
     assert "&quot;start_ms&quot;:4500.0" in player
     weak = table["value"][2][4]
-    _, job, _, _, table = ui.preview_rescene(job, weak / 1.1, 0.0, False, "")
+    _, job, _, _, _, table = ui.preview_rescene(job, weak / 1.1, 0.0, False, "")
     assert "切換強度接近門檻" in table["value"][2][7]
 
 
@@ -331,9 +336,9 @@ def test_preview_without_scene_cuts_and_cancel(tmp_path, monkeypatch):
     script = tmp_path / "v.funscript"
     Funscript([Action(500, 20), Action(1000, 90)]).save(script)
     monkeypatch.setattr(ui, "frame_diffs", lambda *a, **k: pytest.fail("decoded"))
-    _, job, _, _, table = ui.preview_files_whole([str(video)], str(script), None, False, 30.0)
+    _, job, _, _, _, table = ui.preview_files_whole([str(video)], str(script), None, False, 30.0)
     assert len(job.starts) == 1 and job.diffs is None and len(table["value"]) == 1
-    assert ui.preview_rescene(job, 5.0, 0.0, False, "")[3] == ui.t("web.pv.no_scenes_hint")
+    assert ui.preview_rescene(job, 5.0, 0.0, False, "")[4] == ui.t("web.pv.no_scenes_hint")
     monkeypatch.undo()
     ui.preview_cancel()
     orig = ui.frame_diffs
@@ -342,7 +347,7 @@ def test_preview_without_scene_cuts_and_cancel(tmp_path, monkeypatch):
         return orig(path, on_frame=on_frame, **k)
     monkeypatch.setattr(ui, "frame_diffs", cancelling)
     out = ui.preview_files([str(video)], str(script), None, False, 30.0)
-    assert out[1] is None and out[3] == ui.t("web.pv.cancelled")
+    assert out[1] is None and out[4] == ui.t("web.pv.cancelled")
 
 def test_preview_tab_split_keeps_flips_and_saves_unsaved_edits(tmp_path, monkeypatch):
     from funscript_gen import webui as ui
@@ -353,17 +358,17 @@ def test_preview_tab_split_keeps_flips_and_saves_unsaved_edits(tmp_path, monkeyp
     video = _cuts_video(tmp_path / "v.mp4")
     script = tmp_path / "v.funscript"
     Funscript([Action(500, 20), Action(1000, 90), Action(2500, 20), Action(3000, 90)]).save(script)
-    _, job, _, _, _ = ui.preview_files([str(video)], str(script), None, False, 30.0)
+    _, job, _, _, _, _ = ui.preview_files([str(video)], str(script), None, False, 30.0)
     col = ui.PREVIEW_COLUMNS.index(FLIP_COLUMN)
     click = gr.SelectData(None, {"index": [1, col], "value": "⇅", "row_value": [1], "col_value": [], "selected": True})
-    _, job, path, msg, table = ui.preview_flip_row(job, 700.0, False, "", click)
-    assert [a.pos for a in Funscript.load(path).actions] == [20, 90, 90, 20] and table["value"][1][6] == "⇅ 已反轉"
+    _, job, path, _, msg, table = ui.preview_flip_row(job, 700.0, False, "", click)
+    assert [a.pos for a in Funscript.load(path[0]).actions] == [20, 90, 90, 20] and table["value"][1][6] == "⇅ 已反轉"
     other = gr.SelectData(None, {"index": [1, 0], "value": 1, "row_value": [1], "col_value": [], "selected": True})
-    assert ui.preview_flip_row(job, 700.0, False, "", other) == (gr.update(),) * 5
-    _, job, path, msg, _ = ui.preview_rescene(job, 5.0, 0.0, False, "[[500, 20], [1000, 90], [2500, 90], [3000, 0]]")
-    assert [a.pos for a in Funscript.load(path).actions] == [20, 90, 90, 0] and "已先儲存未儲存的編輯" in msg
+    assert ui.preview_flip_row(job, 700.0, False, "", other) == (gr.update(),) * 6
+    _, job, path, _, msg, _ = ui.preview_rescene(job, 5.0, 0.0, False, "[[500, 20], [1000, 90], [2500, 90], [3000, 0]]")
+    assert [a.pos for a in Funscript.load(path[0]).actions] == [20, 90, 90, 0] and "已先儲存未儲存的編輯" in msg
     assert not job.flipped  # the numbers changed; the flip stays in the script
-    assert ui.preview_rescene(None, 30.0, 0.0, False, "")[3].startswith("載入預覽後")
+    assert ui.preview_rescene(None, 30.0, 0.0, False, "")[4].startswith("載入預覽後")
 
 
 def test_parse_edits_sorts_clamps_and_keeps_one_action_per_time():
@@ -401,9 +406,9 @@ def test_preview_tab_saves_edits(tmp_path, monkeypatch):
     monkeypatch.setattr(ui, "OUTPUT_DIR", tmp_path)
     script = Funscript([Action(100, 20), Action(500, 90)])
     job = ui.PreviewJob(tmp_path / "v.mp4", script, None, [0.0], [2000.0], 20, 90, "v")
-    assert ui.preview_save(job, 0.0, False, "")[3] == "沒有未儲存的編輯"
-    player, job, path, msg, table = ui.preview_save(job, 300.0, False, "[[100, 20], [300, 50], [500, 90]]")
-    assert [a.pos for a in Funscript.load(path).actions] == [20, 50, 90] and "3 個動作點" in msg
+    assert ui.preview_save(job, 0.0, False, "")[4] == "沒有未儲存的編輯"
+    player, job, path, _, msg, table = ui.preview_save(job, 300.0, False, "[[100, 20], [300, 50], [500, 90]]")
+    assert [a.pos for a in Funscript.load(path[0]).actions] == [20, 50, 90] and "3 個動作點" in msg
     assert '&quot;start_ms&quot;:300.0' in player
 
 
@@ -761,3 +766,120 @@ def test_uploaded_videos_are_cleaned_up_by_gradio():
 
     assert ui.build().delete_cache == UPLOAD_CLEANUP
     assert UPLOAD_CLEANUP[1] >= 86400  # not while a job on the upload is still running
+
+
+# --- editing the other axes of a multi-axis script (docs/design-multiaxis-editing.md) ---------------------------------
+
+
+def test_parse_axis_edits_reads_the_axes_the_relinks_and_the_old_format():
+    from funscript_gen import webui as ui
+
+    assert not ui.parse_axis_edits("") and not ui.parse_axis_edits(None)
+    old = ui.parse_axis_edits("[[500, 120], [100, 30]]")  # the old payload is the main axis
+    assert [(a.at, a.pos) for a in old.main] == [(100, 30), (500, 100)] and old.axes == {} and old.relink == set()
+    ed = ui.parse_axis_edits(json.dumps({"axes": {"L0": [[300, 5]], "R2": [[900, 90], [100, 10], [100.4, 20]],
+                                                  "X9": [[1, 1]], "L1": []}, "relink": ["R0", "nope"]}))
+    assert [(a.at, a.pos) for a in ed.main] == [(300, 5)]
+    assert {k: [(a.at, a.pos) for a in v] for k, v in ed.axes.items()} == {"R2": [(100, 20), (900, 90)], "L1": []}  # X9 is not an axis
+    assert ed.relink == {"R0"} and ed.count() == 3
+    assert ui.parse_axis_edits('{"axes": {}, "relink": []}').main is None and not ui.parse_axis_edits('{"axes": {}, "relink": []}')
+    assert ui.parse_edits(json.dumps({"axes": {"R2": [[1, 1]]}})) is None  # parse_edits is the main axis
+    for bad in ("[[1]]", '{"axes": {"R2": [[1]]}}', '{"axes": 3}', "5"):
+        with pytest.raises(gr.Error):
+            ui.parse_axis_edits(bad)
+
+
+def _axes_job(tmp_path):
+    job = _job(tmp_path)
+    job.opts.pitch = True
+    return job
+
+
+def test_without_hand_made_axes_the_files_are_what_derive_axes_makes(tmp_path):
+    from funscript_gen import webui as ui
+    from funscript_gen.axes import derive_axes, save_both
+
+    (tmp_path / "job").mkdir()
+    job = _axes_job(tmp_path / "job")
+    ui.job_outputs(job)
+    other = tmp_path / "other"
+    other.mkdir()
+    save_both(job.result.funscript, derive_axes(job.result.funscript, job.result.plans, job.opts), other / "clip.funscript")
+    files = sorted(p.relative_to(job.out_path.parent) for p in job.out_path.parent.rglob("*.funscript"))
+    assert [str(f) for f in files] == ["clip.funscript", "clip.pitch.funscript", "merged/clip.funscript"]
+    for f in files:
+        assert (job.out_path.parent / f).read_bytes() == (other / f).read_bytes()
+
+
+def test_an_axis_edited_by_hand_stays_while_the_others_follow_the_script(tmp_path):
+    from funscript_gen import webui as ui
+    from funscript_gen.axes import axis_path
+    from funscript_gen.export.funscript import Funscript
+
+    job = _axes_job(tmp_path)
+    job.opts.surge = True
+    out = ui.save_edits(job, 0.0, False, json.dumps({"axes": {"R2": [[100, 10], [900, 80]]}}))
+    pitch, surge = Funscript.load(axis_path(job.out_path, "R2")), Funscript.load(axis_path(job.out_path, "L1"))
+    assert [(a.at, a.pos) for a in pitch.actions] == [(100, 10), (900, 80)] and pitch.metadata["funscript_gen"]["hand_edited"]
+    assert set(job.axis_manual) == {"R2"} and not job.edited and "R2" in out[1] and "手動" in out[1]
+    # the script changes (a flip): the manual axis stays, the derived one is made again
+    before = [a.pos for a in surge.actions]
+    ui.flip_scene(job, 0)
+    assert [(a.at, a.pos) for a in Funscript.load(axis_path(job.out_path, "R2")).actions] == [(100, 10), (900, 80)]
+    assert [a.pos for a in Funscript.load(axis_path(job.out_path, "L1")).actions] != before
+    # the merged file holds the manual axis too
+    merged = json.loads(ui.merged_path(job.out_path).read_text(encoding="utf-8"))
+    assert {a["id"]: [(x["at"], x["pos"]) for x in a["actions"]] for a in merged["axes"]}["R2"] == [(100, 10), (900, 80)]
+    # give it back: derived again
+    ui.save_edits(job, 0.0, False, json.dumps({"axes": {}, "relink": ["R2"]}))
+    assert not job.axis_manual
+    assert [a.pos for a in Funscript.load(axis_path(job.out_path, "R2")).actions] != [10, 80]
+    assert not Funscript.load(axis_path(job.out_path, "R2")).metadata.get("funscript_gen", {}).get("hand_edited")
+
+
+def test_an_axis_the_settings_do_not_make_is_written_when_added_by_hand(tmp_path):
+    from funscript_gen import webui as ui
+    from funscript_gen.axes import axis_path
+    from funscript_gen.export.funscript import Funscript
+
+    job = _job(tmp_path)  # no axes on
+    out = ui.save_edits(job, 0.0, False, json.dumps({"axes": {"R1": [[0, 50], [900, 20]], "L0": [[100, 10], [500, 90]]}}))
+    assert [(a.at, a.pos) for a in Funscript.load(axis_path(job.out_path, "R1")).actions] == [(0, 50), (900, 20)]
+    assert job.edited and ui.merged_path(job.out_path).exists() and "R1" in out[1]
+    assert ui.apply_edits(job, "") is None and ui.apply_edits(job, '{"axes": {}, "relink": []}') is None
+
+
+def test_the_player_of_a_job_knows_its_manual_axes_and_the_follow_settings(tmp_path):
+    from funscript_gen import webui as ui
+
+    job = _axes_job(tmp_path)
+    job.opts.pitch_gain = 0.7
+    ui.apply_edits(job, json.dumps({"axes": {"R2": [[0, 1]]}}))
+    player = ui.job_outputs(job)[4]
+    data = json.loads(re.search(r"const DATA = (\{.*?\});\n", html.unescape(player)).group(1))
+    assert data["axis_auto"] and data["auto_axes"] == ["R2"] and data["axes"][0]["manual"] is True
+    assert data["axis_follow"]["R2"] == {"gain": 0.7, "follow": "opposite"} and data["axis_follow"]["L1"]["gain"] == 0.35
+
+
+def test_preview_tab_saves_edited_axes_and_the_merged_file(tmp_path, monkeypatch):
+    from funscript_gen import webui as ui
+    from funscript_gen.export.funscript import Action, Funscript
+
+    monkeypatch.setattr(ui, "OUTPUT_DIR", tmp_path)
+    script = Funscript([Action(100, 20), Action(500, 90), Action(1100, 20), Action(1500, 90)])
+    roll = Funscript([Action(0, 50), Action(1500, 60)])
+    job = ui.PreviewJob(tmp_path / "v.mp4", script, None, [0.0, 1000.0], [1000.0, 2000.0], 20, 90, "v", axes={"R1": roll})
+    player, job, files, merged, msg, table = ui.preview_save(job, 300.0, False, json.dumps({"axes": {"R1": [[0, 50], [700, 5]]}}))
+    assert [Path(f).name for f in files] == ["v.funscript", "v.roll.funscript"] and [Path(f).name for f in merged] == ["v.funscript"]
+    assert [(a.at, a.pos) for a in Funscript.load(files[1]).actions] == [(0, 50), (700, 5)]
+    assert Funscript.load(files[0]).actions == script.actions and "2 個動作點" in msg  # the main script was not edited
+    assert json.loads(Path(merged[0]).read_text(encoding="utf-8"))["axes"][0]["id"] == "R1"
+    assert "&quot;actions&quot;:[{&quot;at&quot;:0,&quot;pos&quot;:50},{&quot;at&quot;:700,&quot;pos&quot;:5}]" in player
+    # a flip mirrors the main axis only, and keeps the edited axis (edits made since are saved first)
+    _, job, files, merged, _, _ = ui.preview_flip(job, 1200.0, False, json.dumps({"axes": {"R1": [[0, 50], [800, 6]], "L0": [[100, 20], [500, 90], [1100, 20], [1500, 90]]}}))
+    assert [a.pos for a in Funscript.load(files[0]).actions] == [20, 90, 90, 20]
+    assert [(a.at, a.pos) for a in Funscript.load(files[1]).actions] == [(0, 50), (800, 6)]
+    # no axes: one file, no merged file
+    plain = ui.PreviewJob(tmp_path / "w.mp4", script, None, [0.0], [2000.0], 20, 90, "w")
+    _, _, files, merged, _, _ = ui.preview_save(plain, 0.0, False, "[[100, 20], [500, 50]]")
+    assert [Path(f).name for f in files] == ["w.funscript"] and merged is None

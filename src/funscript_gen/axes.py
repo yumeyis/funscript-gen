@@ -126,6 +126,14 @@ def enabled(opts: PipelineOptions) -> list[tuple[str, float]]:
             if axis in AXIS_OPTIONS and getattr(opts, AXIS_OPTIONS[axis][0])]
 
 
+def follow_table(opts: PipelineOptions) -> dict[str, tuple[float, str]]:
+    """Axis id -> (gain, follow) of the player's "follow the stroke" tool: the settings' pitch and surge gain, 0.5 for
+    the other axes, and the settings' direction. The same shape as `coupled` (twist too: the player does not make
+    twist's bursts)."""
+    gains = {"L1": opts.surge_gain, "R2": opts.pitch_gain}
+    return {axis: (gains.get(axis, 0.5), opts.axes_follow) for axis in multiaxis.AXIS_IDS[1:]}
+
+
 def derive_axes(script: Funscript, plans: list[ScenePlan], opts: PipelineOptions) -> dict[str, Funscript]:
     """The axes that are on, by id (surge, twist, pitch), each with the main script's header; empty when none is."""
     lo, hi = opts.signal.pos_low, opts.signal.pos_high
