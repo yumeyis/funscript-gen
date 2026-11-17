@@ -227,6 +227,10 @@ class ScenePlan:
     # roll on, collect_roll_parts) at roll.RollParams.fps through the whole scene where a scan sees the penis, empty
     # frames elsewhere. Kept apart: the direction checks and the main axis never see it.
     roll_parts: tuple | None = None
+    # The motion inside the penis's box for the roll axis (tracking/penisflow.py, collect_roll_motion; analysed with roll
+    # on): (times ms, rows of penisflow.COLUMNS, the boxes' frame size) over the stretches where the scan sees the
+    # penis; None: no penis, or not computed. Kept apart like roll_parts.
+    roll_motion: tuple | None = None
     base_note: str = ""
     pick_note: str = ""
     range_error: str | None = None  # the stroke range call failed
@@ -259,9 +263,9 @@ class VideoAnalysis:
     flow_device: str | None = None  # "CPU", or "OpenCL: <GPU>" (None: no optical flow)
     ai_notice: str | None = None  # the AI was asked for but unreachable, so the run went without it (text of that time)
     sha256: str = ""  # of the video file (fileid.file_hash); "": saved by an older version
-    roll_boxes: int = 0  # how the scenes without part boxes were detected for the roll axis (ScenePlan.roll_parts): 0 not,
-    # 1 the first seconds only (a bool True in older analyses), 2 the first stretch with a penis, ROLL_BOXES_VERSION
-    # the whole scene where a penis shows
+    roll_boxes: int = 0  # what the roll axis was analysed with (ScenePlan.roll_parts and roll_motion): 0 not, 1 the first
+    # seconds of the scenes without part boxes only (a bool True in older analyses), 2 the first stretch with a penis,
+    # 3 the whole scene where both parts show, ROLL_BOXES_VERSION also the motion in the penis box
 
     def same_video(self, video: str | Path) -> bool:
         """Whether `video` is the file this analysis was made from: the same content wherever it lies now. An
@@ -292,7 +296,7 @@ class VideoAnalysis:
         return mine == dict(key)
 
 
-ROLL_BOXES_VERSION = 3  # VideoAnalysis.roll_boxes of an analysis whose roll boxes cover the whole scene where a penis shows
+ROLL_BOXES_VERSION = 4  # VideoAnalysis.roll_boxes of an analysis with the roll boxes and the penis box's motion
 
 ANALYSIS_FORMAT = 1  # bump when VideoAnalysis or ScenePlan change so that old saved analyses no longer fit
 
@@ -829,6 +833,7 @@ class PartScan:
         self.error: str | None = None
         self.device: str | None = None
         self.jobs: dict[int, Future] = {}
+        self.roll_scans: dict[int, tuple] = {}  # roll_scan's answers by scene number
         self.stop = threading.Event()
         self.pool: ThreadPoolExecutor | None = None
         self.pieces: ThreadPoolExecutor | None = None
@@ -870,6 +875,18 @@ class PartScan:
         return cached_detect_span(self.detector, self.video, scene.start_ms, scene.end_ms, o.part_fps,
                                   conf=o.part_conf, stop=self.stop, pool=self.pieces)
 
+    def roll_scan(self, scene: Scene):
+        """The scene's penis and vulva boxes at part_scan_fps through the whole scene, at the lower part_conf (times,
+        boxes per frame, frame size; through the disk cache, and kept for the next call)."""
+        from funscript_gen.tracking.parts import cached_detect_span
+
+        if scene.index not in self.roll_scans:
+            o = self.opts
+            self.roll_scans[scene.index] = cached_detect_span(self.detector, self.video, scene.start_ms, scene.end_ms,
+                                                              o.part_scan_fps, conf=o.part_conf, stop=self.stop,
+                                                              pool=self.pieces)
+        return self.roll_scans[scene.index]
+
     def start_roll(self, scene: Scene) -> Future:
         """Queue the detection of the scene's roll boxes (_detect_roll)."""
         assert self.pool is not None
@@ -893,7 +910,7 @@ class PartScan:
             return cached_detect_span(self.detector, self.video, a, b, fps, conf=o.part_conf, stop=self.stop,
                                       pool=self.pieces)
 
-        times, boxes, _ = detect(scene.start_ms, scene.end_ms, o.part_scan_fps)
+        times, boxes, _ = self.roll_scan(scene)
         step = 1000.0 / o.part_scan_fps
         both = [t for t, f in zip(times, boxes) if {"penis", "pussy"} <= {x[1] for x in f}]
         spans: list[list[float]] = []
@@ -987,6 +1004,45 @@ def collect_roll_parts(plans: list[ScenePlan], scan: PartScan, tick: Callable[[f
             tick((k + 1) / len(jobs))
 
 
+def motion_todo(plans: list[ScenePlan]) -> list[ScenePlan]:
+    """The scenes whose penis box's motion the roll axis may measure its angle from: flow scenes with a stroke source."""
+    return [p for p in plans if p.mode == "flow" and not p.skip and not p.rest and p.source is not None]
+
+
+def collect_roll_motion(plans: list[ScenePlan], video: Path, opts: PipelineOptions, scan: PartScan,
+                        gpu: bool = False, tick: Callable[[float], None] | None = None) -> None:
+    """The motion inside the penis box of the scenes in `motion_todo`, into `roll_motion` (see ScenePlan.roll_motion):
+    the stretches where the scan (PartScan.roll_scan: boxes at one per second, at part_conf) sees the penis are decoded at
+    roll.RollParams.motion_fps and the flow inside the box is summed per frame (tracking/penisflow.py), flow_workers
+    scenes at a time; kept on disk like the boxes. `gpu`: the flow on OpenCL. `tick(share)` reports progress and may
+    raise to cancel. Nothing when the detector could not be loaded."""
+    from funscript_gen import roll
+    from funscript_gen.tracking.penisflow import cached_motion
+
+    todo = motion_todo(plans)
+    if scan.error is not None or scan.pool is None or not todo:
+        return
+    p = roll.DEFAULT_PARAMS
+
+    def one(plan: ScenePlan):
+        parts = scan.roll_scan(plan.scene)
+        return cached_motion(video, plan.scene.start_ms, plan.scene.end_ms, parts, p.motion_fps, p.motion_grow,
+                             p.motion_gap_s, gpu=gpu, stop=scan.stop)
+
+    with ThreadPoolExecutor(max_workers=max(1, opts.flow_workers)) as pool:
+        jobs = [(plan, pool.submit(one, plan)) for plan in todo]
+        try:
+            for k, (plan, job) in enumerate(jobs):
+                plan.roll_motion = job.result()
+                if tick:
+                    tick((k + 1) / len(jobs))
+        except BaseException:
+            scan.stop.set()  # cancelled or failed: stop the scenes still running
+            for _, job in jobs:
+                job.cancel()
+            raise
+
+
 def finalize(plans: list[ScenePlan], opts: PipelineOptions) -> list[Action]:
     """The output actions from the scenes' actions: flips, bridges at the cuts, range clip, speed limit and holds.
 
@@ -1061,13 +1117,16 @@ def analyze_video(video: str | Path, opts: PipelineOptions | None = None, progre
         plans = _analyze(video, opts, report, scenes, flow_gpu, parts)
         n_check = len(part_todo(plans)) if opts.part_sign else 0
         n_roll = len(roll_todo(plans)) if opts.roll else 0
-        total = max(n_check + n_roll, 1)
+        n_motion = len(motion_todo(plans)) if opts.roll else 0
+        total = max(n_check + n_roll + n_motion, 1)
         device, error = collect_parts(plans, video, opts, tick=lambda share: report("parts", share * n_check / total),
                                       scan=parts) if parts is not None and opts.part_sign else (None, None)
         if opts.roll and parts is not None:
             if not opts.part_sign:
                 device, error = parts.device, parts.error
             collect_roll_parts(plans, parts, lambda share: report("parts", (n_check + share * n_roll) / total))
+            collect_roll_motion(plans, video, opts, parts, flow_gpu,
+                                lambda share: report("parts", (n_check + n_roll + share * n_motion) / total))
             roll_boxes = ROLL_BOXES_VERSION if parts.error is None else 0
     finally:
         if parts is not None:

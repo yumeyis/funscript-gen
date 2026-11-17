@@ -811,10 +811,12 @@ def test_an_analysis_with_roll_serves_a_run_with_or_without_it_and_an_older_one_
     with_roll = VideoAnalysis(video, key, [], None, st, roll_boxes=ROLL_BOXES_VERSION)
     first_seconds = VideoAnalysis(video, key, [], None, st, roll_boxes=True)  # the first seconds only
     first_stretch = VideoAnalysis(video, key, [], None, st, roll_boxes=2)  # the first stretch with a penis
-    assert ROLL_BOXES_VERSION == 3
-    assert all(a.serves(video, key) for a in (plain, with_roll, first_seconds, first_stretch))
+    through_scene = VideoAnalysis(video, key, [], None, st, roll_boxes=3)  # the boxes through the scene, no penis motion
+    assert ROLL_BOXES_VERSION == 4
+    assert all(a.serves(video, key) for a in (plain, with_roll, first_seconds, first_stretch, through_scene))
     assert with_roll.serves(video, key, roll=True) and not plain.serves(video, key, roll=True)
     assert not first_seconds.serves(video, key, roll=True) and not first_stretch.serves(video, key, roll=True)
+    assert not through_scene.serves(video, key, roll=True)
 
 
 def test_an_older_analysis_without_the_new_fields_still_loads(tmp_path):
@@ -864,7 +866,9 @@ def test_analysing_with_roll_adds_the_scene_boxes_and_changes_nothing_else(tmp_p
     scan_confs.clear()
     on = analyze_video(tmp_path / "syn.mp4", PipelineOptions(roll=True, **base))
     assert not off.roll_boxes and on.roll_boxes == pipeline.ROLL_BOXES_VERSION
-    assert all(p.roll_parts is None for p in off.plans) and all(p.roll_parts is not None for p in on.plans)
+    assert all(p.roll_parts is None and p.roll_motion is None for p in off.plans)
+    assert all(p.roll_parts is not None for p in on.plans)
+    assert any(p.roll_motion is not None for p in on.plans)  # the penis box's motion, for the scenes the scan saw a penis in
     assert [p.parts_found for p in on.plans] == [p.parts_found for p in off.plans]  # the part check's boxes: the same
     assert 0.15 in scan_confs  # the scene was scanned and detected at part_conf
     assert render(on, PipelineOptions(**base)).funscript.actions == render(off, PipelineOptions(**base)).funscript.actions

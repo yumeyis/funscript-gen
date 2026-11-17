@@ -22,6 +22,14 @@ MIN_AMPLITUDE_PX = 0.5
 FARNEBACK = (0.5, 4, 21, 2, 5, 1.2, 0)
 
 
+def farneback(prev: np.ndarray, gray: np.ndarray, gpu: bool = False) -> np.ndarray:
+    """The dense Farneback flow (rows, cols, 2) between two grey frames of one size, in pixels of that size: on OpenCV's
+    OpenCL device with `gpu` (the fields are within 0.004 px on average of the CPU's, not the same)."""
+    if gpu:  # UMat arguments run OpenCV's OpenCL version
+        return cv2.calcOpticalFlowFarneback(cv2.UMat(prev), cv2.UMat(gray), None, *FARNEBACK).get()
+    return cv2.calcOpticalFlowFarneback(prev, gray, None, *FARNEBACK)
+
+
 class FlowTracker:
     """Feed frames of one scene in order; keeps a coarse flow field (cell x cell pixel blocks) per frame.
 
@@ -75,9 +83,7 @@ class FlowTracker:
         self.prev = other.prev
 
     def _field(self, prev: np.ndarray, gray: np.ndarray) -> np.ndarray:
-        if self.gpu:  # UMat arguments run OpenCV's OpenCL version
-            return self._pool(cv2.calcOpticalFlowFarneback(cv2.UMat(prev), cv2.UMat(gray), None, *FARNEBACK).get())
-        return self._pool(cv2.calcOpticalFlowFarneback(prev, gray, None, *FARNEBACK))
+        return self._pool(farneback(prev, gray, self.gpu))
 
     def _pool(self, flow: np.ndarray) -> np.ndarray:
         """The (rows, cols, 2) float16 cell field of a flow computed on the flow_width-wide frame."""

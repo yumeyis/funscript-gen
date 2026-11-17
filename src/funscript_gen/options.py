@@ -255,8 +255,9 @@ OPTIONS: tuple[Opt, ...] = (
         ui=True),
     Opt("roll", "bool", False, ("roll",), group="output",
         help="Also write a roll axis (R1, <output>.roll.funscript): how far the penis's axis has rotated in the picture "
-             "from where it began in the scene (measured from the part boxes; 50 where the penis does not rotate or "
-             "its angle cannot be measured; the analysis also detects the scenes without part boxes through the scene)",
+             "from where it began in the scene (measured from the penis-to-vulva line of the part boxes or from the "
+             "motion inside the penis box; 50 where the penis does not rotate or its angle cannot be measured; the "
+             "analysis also detects the scenes without part boxes through the scene and computes the flow in the penis box)",
         ui=True),
     Opt("roll_gain", "float", 1.0, ("roll_gain",), valid=(0, 5, False, False), group="output", row="roll",
         show_if="roll", slider=(0, 3, 0.1),

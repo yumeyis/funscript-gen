@@ -51,14 +51,15 @@ def _axis_data(plan) -> dict | None:
 
 def _rotation_data(plan) -> dict | None:
     """The scene's rotation of the penis's axis from its initial axis for the debug file: the number of usable windows,
-    the seconds they cover and their share of the scene, and the distribution of the rotation in degrees (smallest,
-    5th, 50th and 95th percentile, largest); null without one."""
+    the seconds they cover and their share of the scene, where they come from (`source`: "boxes", the penis-to-vulva
+    vector, or "penis", the motion in the penis box), and the distribution of the rotation in degrees (smallest, 5th,
+    50th and 95th percentile, largest); null without one."""
     rot = scene_axes(plan)[1]
     if rot is None:
         return None
     q = np.percentile(rot.delta, [5, 50, 95])
     seconds = (plan.scene.end_ms - plan.scene.start_ms) / 1000
-    return {"windows": len(rot.t_ms), "measured_s": round(rot.measured_s, 1),
+    return {"source": rot.source, "windows": len(rot.t_ms), "measured_s": round(rot.measured_s, 1),
             "share": round(rot.measured_s / seconds, 3) if seconds > 0 else None,
             "min": round(float(rot.delta.min()), 1), "p05": round(float(q[0]), 1), "median": round(float(q[1]), 1),
             "p95": round(float(q[2]), 1), "max": round(float(rot.delta.max()), 1), "ratio": round(float(np.median(rot.ratio)), 2)}

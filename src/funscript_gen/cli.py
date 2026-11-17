@@ -146,9 +146,9 @@ def _report(result: PipelineResult, opts, output: Path, debug: bool) -> None:
             console.print(f"  roll (R1) measured from the picture, 50 where the angle is not measured: {seconds:.1f} s with a "
                           "measured angle" + ("" if derived else f" ({gains}): {where}"))
             if result.analysis is not None and result.analysis.roll_boxes < ROLL_BOXES_VERSION:
-                how = "without --roll" if not result.analysis.roll_boxes else "with an older --roll (not through the scene)"
-                console.print(f"[yellow]  this analysis was made {how}: scenes without part boxes have no rotation "
-                              "(analyse the video again with --roll for the penis wherever it shows)[/]")
+                how = "without --roll" if not result.analysis.roll_boxes else "with an older --roll (no penis box motion)"
+                console.print(f"[yellow]  this analysis was made {how}: the angle is measured only where it has part boxes "
+                              "(analyse the video again with --roll for the motion in the penis box wherever it shows)[/]")
             rotated = [f"{i} {signed(rot.span()[0])}..{signed(rot.span()[1])} deg (from {signed(axis.tilt)}, {axis.source})"
                        for i, axis, rot in turned]
             console.print(f"  initial penis axis found in {sum(a is not None for _, a, _ in found)} of {len(result.plans)} "

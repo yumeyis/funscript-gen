@@ -31,6 +31,14 @@ def no_part_cache(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_motion_cache(monkeypatch):
+    """The same for the penis box's motion of test videos."""
+    from funscript_gen.tracking import penisflow
+
+    monkeypatch.setattr(penisflow, "CACHE_DIR", None)
+
+
+@pytest.fixture(autouse=True)
 def source_language():
     """Every test starts in zh-TW, whatever language an earlier test chose."""
     i18n.set_language("zh-TW")

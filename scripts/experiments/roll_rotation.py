@@ -6,12 +6,14 @@ Each clip's saved analysis (`<run>/<clip>.analysis.pkl`, the first run given tha
 settings (no video, no AI) and `roll.scene_axes` is asked of every scene with a stroke. Held-out groups (`holdout*`)
 are left out. With --detect the scenes of an analysis made without roll that have no part boxes get the whole-scene
 detection roll does (pipeline.collect_roll_parts; the videos are found through validation.toml, the time is printed:
-run it twice to see the cost cached) and the coverage is told without and with it. With --subsample the scenes with
+run it twice to see the cost cached) and the coverage is told without and with it. With --motion the penis box's motion is computed for every scene too (pipeline.collect_roll_motion; cached on disk,
+the time is printed) and the coverage is told by source: the part boxes' or the penis box's motion (the one a scene uses is
+the one with more measured seconds). With --subsample the scenes with
 the part check's boxes (10 per second) are also taken at 5 per second (every second sample, roll.RollParams.fps) to see
 what the lower rate loses.
 
 usage: uv run python scripts/experiments/roll_rotation.py RUN [RUN ...] [--set name=value ...] [--clips dev,test,dev2,dev3]
-                                                          [--detect] [--subsample]
+                                                          [--detect] [--motion] [--subsample]
 RUN is the config directory of a validation run (out/runs/NAME/default).
 """
 
@@ -36,6 +38,7 @@ def main(argv: list[str]) -> None:
     ap.add_argument("--set", action="append", default=[], metavar="name=value")
     ap.add_argument("--clips", default="dev,test,dev2,dev3")
     ap.add_argument("--detect", action="store_true", help="detect the boxes of scenes without them (needs the videos)")
+    ap.add_argument("--motion", action="store_true", help="also the penis box's motion (needs the videos)")
     ap.add_argument("--subsample", action="store_true", help="also the part check's boxes at every second sample")
     args = ap.parse_args(argv)
     fields = {f.name: type(getattr(roll.DEFAULT_PARAMS, f.name)) for f in dataclasses.fields(roll.DEFAULT_PARAMS)}
@@ -49,7 +52,7 @@ def main(argv: list[str]) -> None:
             if clip in wanted and clip not in seen:
                 seen[clip] = pkl
     detected = {}
-    if args.detect:
+    if args.detect or args.motion:
         from funscript_gen.validate import clips as manifest_clips
 
         videos = {c.name: c.video for c in manifest_clips(manifest, ",".join(sorted(seen)))}
@@ -58,10 +61,13 @@ def main(argv: list[str]) -> None:
         for clip, pkl in sorted(seen.items()):
             analysis = pipeline.load_analysis(pkl)
             todo = pipeline.roll_todo(analysis.plans)
-            if todo:
+            if todo or args.motion:
                 scan = pipeline.PartScan([], videos[clip].resolve(), pipeline.PipelineOptions(), defer=True)
                 try:
-                    pipeline.collect_roll_parts(analysis.plans, scan)
+                    if args.detect:
+                        pipeline.collect_roll_parts(analysis.plans, scan)
+                    if args.motion:
+                        pipeline.collect_roll_motion(analysis.plans, videos[clip].resolve(), pipeline.PipelineOptions(), scan)
                 finally:
                     scan.close()
                 n_scenes += len(todo)
@@ -77,15 +83,20 @@ def main(argv: list[str]) -> None:
     for label, extra in (("without the whole-scene detection", False), ("with the whole-scene detection", True)):
         if extra and not args.detect:
             break
-        saved = [p.roll_parts for _, p, _ in rows]
+        saved = [(p.roll_parts, p.roll_motion) for _, p, _ in rows]
         if not extra:
             for _, p, _ in rows:
                 p.roll_parts = None
+                p.roll_motion = None
         report(label, rows, params, seen)
         if args.subsample and not extra:
             subsampled(rows, params)
-        for (_, p, _), parts_ in zip(rows, saved):
-            p.roll_parts = parts_
+        if extra and args.motion:  # the part boxes alone against the two sources
+            for _, p, _ in rows:
+                p.roll_motion = None
+            report("the part boxes alone (without the penis box's motion)", rows, params, seen)
+        for (_, p, _), (parts_, moved) in zip(rows, saved):
+            p.roll_parts, p.roll_motion = parts_, moved
 
 
 def level_seconds(rot, start_ms: float, end_ms: float, params) -> float:
@@ -100,12 +111,13 @@ def report(label: str, rows: list, params, seen: dict) -> None:
     total_s = sum(dur for _, _, dur in rows)
     print(f"== {label}")
     print(f"{len(seen)} clips, {n_total} scenes with a stroke, {total_s:.0f} s")
-    by = {"parts_found": [0, 0.0, 0.0, 0.0], "roll_parts": [0, 0.0, 0.0, 0.0], "none": [0, 0.0, 0.0, 0.0]}
+    by = {"parts_found": [0, 0.0, 0.0, 0.0], "roll_parts": [0, 0.0, 0.0, 0.0], "penis motion": [0, 0.0, 0.0, 0.0],
+          "none": [0, 0.0, 0.0, 0.0]}
     deltas, weights = [], []
     first = {}  # source of the initial axis (informative) of the scenes without a rotation
     for _, p, dur in rows:
         axis, rot = roll.scene_axes(p, params)
-        which = "none" if rot is None else "parts_found" if p.parts_found else "roll_parts"
+        which = "none" if rot is None else "penis motion" if rot.source == "penis" else "parts_found" if p.parts_found else "roll_parts"
         row = by[which]
         row[0] += 1
         row[1] += dur

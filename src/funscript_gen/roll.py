@@ -7,13 +7,20 @@ to the right of the picture; the same sign as the tilt, see tilt_of; not checked
 script, PLAN 2026-11-17). Each scene starts at 50 by construction. The picture's vertical is not a reference: a
 scene that begins tilted stays at 50 until the penis turns.
 
-The angle over time comes from the part boxes (the penis and the vulva, `ScenePlan.parts_found`, or for a scene
-that has none `ScenePlan.roll_parts`, detected through the whole scene when roll is on: pipeline.collect_roll_parts):
-per window (`angle_window_s`, one every `angle_step_s`) the principal direction of the fast part of the
-penis-to-vulva vector (its linear trend removed: the penis against the vulva, so the camera's motion cancels, the
-direction the penis strokes along is the line of its shaft). A window counts when that direction explains at least
-`angle_ratio` of the vector's variance and the stroke is at least `angle_min_stroke` of the frame diagonal long (the
-experiment of PLAN 2026-11-17: 5-8 degrees of standard deviation within a scene). The line is an axis, not a
+The angle over time has two sources, one per scene (scene_rotation). The part boxes (the penis and the vulva,
+`ScenePlan.parts_found`, or for a scene that has none `ScenePlan.roll_parts`, detected through the whole scene when roll
+is on: pipeline.collect_roll_parts): per window (`angle_window_s`, one every `angle_step_s`) the principal direction of
+the fast part of the penis-to-vulva vector (its linear trend removed: the penis against the vulva, so the camera's
+motion cancels, the direction the penis strokes along is the line of its shaft). A window counts when that direction
+explains at least `angle_ratio` of the vector's variance and the stroke is at least `angle_min_stroke` of the frame
+diagonal long (the experiment of PLAN 2026-11-17: 5-8 degrees of standard deviation within a scene). It needs both
+boxes, and the vulva's recall limits it (9% of the strokes' time). The penis box's motion (`ScenePlan.roll_motion`,
+tracking/penisflow.py, pipeline.collect_roll_motion): per window the orientation tensor of the optical flow inside
+the penis box without the camera's motion (a stroke back and forth reinforces itself: an axis is a line), whose
+principal direction is the axis when its coherence is at least `motion_coherence` (about 4 times the coverage, within a
+scene its angle varies half as much; PLAN 2026-11-17). A scene uses the source that measures the angle for more seconds
+(the boxes on a tie): both lines are the penis's axis, but they differ by a few degrees and up to dozens in a scene
+(perspective), so a series with one source's angles and the other's reference would jump. The line is an axis, not a
 direction (a line, so 170 and -10 degrees are 20 apart: angles are compared modulo 180 degrees, around the reference).
 The reference is the circular mean of the first `init_s` seconds of such windows from the first one that has
 `init_min_s` of them (like first_window). The angle is the slow component of the windows: a moving mean over
@@ -26,15 +33,16 @@ twice `hold_s` is bridged straight. Every scene's level moves to the next scene'
 (it goes straight from one to the other, not through 50). Rest and skipped scenes, scenes without a stroke and scenes
 that never have a measurable angle are 50.
 
-The initial axis that roll uses is the reference above (the boxes). The AI's shaft (one line, the first frame) and
-the penis box's own motion (the flow pattern the analysis saved is one for the whole scene) give no angle over time, so
-they are only shown when no angle series exists (initial_axis, tried in the order SOURCES: the table's "initial axis"
-column is informative then and the scene stays 50); where both exist the series' own reference is the zero, so
-that the zero and the angle come from the same method.
+The initial axis that roll uses is the reference above (the boxes or the penis motion). The AI's shaft (one line, the
+first frame) and the penis box's flow pattern (one for the whole scene) give no angle over time, so they are only
+shown when no angle series exists (source_axis, tried in the order SOURCES: the table's "initial axis" column is
+informative then and the scene stays 50); where a series exists its own reference is the zero, so that the zero and
+the angle come from the same method.
 
-Pure (no video, no AI): everything comes from the boxes, the shaft and the pattern the analysis saved. A scene
-without both parts, a rest scene and a scene whose parts were not detected stay at 50: the action region alone has no
-position track (the analysis keeps its integrated stroke signal, not a 2D position), so there is no fallback for it.
+Pure (no video, no AI): everything comes from the boxes, the motion sums, the shaft and the pattern the analysis
+saved. A scene with neither source (no penis box, no coherent motion), a rest scene and a scene whose parts were not
+detected stay at 50: the action region alone has no position track (the analysis keeps its integrated stroke signal,
+not a 2D position), so there is no fallback for it.
 """
 
 from __future__ import annotations
@@ -73,6 +81,14 @@ class RollParams:
     max_swing: int = 30  # most points either side of 50 (hand-made roll moves go 20..80)
     step_ms: int = 500  # one point this often (the angle is slow)
     cut_ramp_s: float = 1.0  # the level moves to the next scene's over this long, centred on the cut
+    # the penis box's motion (tracking/penisflow.py, pipeline.collect_roll_motion): the angle where the vulva box is missing
+    motion_fps: float = 10.0  # frames per second the flow is computed at
+    motion_grow: float = 1.2  # the penis box is grown by this much for the flow
+    motion_gap_s: float = 2.5  # sightings of the scan this close are one stretch of frames
+    motion_min_cover: float = 0.6  # share of a window's frames with a box
+    motion_coherence: float = 0.6  # (l1 - l2) / (l1 + l2) of a window's orientation tensor: at least this
+    motion_min_rms: float = 0.5  # px of the 480-wide frame per step: the vectors' rms; below it nothing moves
+    motion_min_pixels: int = 4  # pixels in a window's box over its frames
     # the initial axis (the reference of the rotation, or alone when no angle series exists)
     min_axis_ratio: float = 0.8  # share of the fast part's variance along the stroke axis (the boxes source)
     min_stroke: float = 0.015  # frame diagonals: shortest stroke (5th to 95th percentile along the axis)
@@ -371,6 +387,7 @@ class Rotation:
     ref_line: tuple[float, float, float, float] | None
     ref_ratio: float
     step_ms: float
+    source: str = "boxes"  # "boxes": the penis-to-vulva vector (angle_windows); "penis": the motion in the penis box (motion_windows)
 
     @property
     def measured_s(self) -> float:
@@ -382,9 +399,9 @@ class Rotation:
         return float(self.delta.min()), float(self.delta.max())
 
     def initial(self, scene_start_ms: float, p: RollParams = DEFAULT_PARAMS) -> InitialAxis:
-        """The reference as the scene's initial axis (source "boxes")."""
+        """The reference as the scene's initial axis (source "boxes" or "penis", where the angles come from)."""
         late = self.ref_from_ms if self.ref_from_ms - scene_start_ms >= p.late_s * 1000.0 else None
-        return InitialAxis(self.ref, "boxes", float(self.ref_ratio), self.ref_line, late)
+        return InitialAxis(self.ref, self.source, float(self.ref_ratio), self.ref_line, late)
 
 
 def wrap_line(deg: np.ndarray | float) -> np.ndarray | float:
@@ -442,11 +459,52 @@ def line_mean(deg: np.ndarray) -> float:
     return 90.0 if mean <= -90.0 else mean
 
 
-def rotation(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> Rotation | None:
-    """The scene's rotation from its part detection (angle_windows): the reference is the mean angle of the first
-    init_s seconds of usable windows from the first window that has init_min_s of them, the rotation the
+def motion_windows(motion: tuple | None, p: RollParams = DEFAULT_PARAMS) -> dict[str, np.ndarray] | None:
+    """The usable windows of a scene's penis-box motion (`ScenePlan.roll_motion`: times ms, rows of penisflow.COLUMNS, the
+    boxes' frame size), as angle_windows gives them ("ratio" is the coherence): per window (angle_window_s long, one
+    every angle_step_s on the multiples of the step) the frames' sums are added into one orientation tensor with its
+    mean taken off (a steady drift does not count; a stroke back and forth reinforces itself, an axis is a line), whose
+    principal direction is the axis; a window counts with at least motion_min_cover of its frames, motion_min_pixels
+    pixels, a coherence of motion_coherence and a vector rms of motion_min_rms. None without any."""
+    if not motion:
+        return None
+    t, rows, size = motion
+    if len(t) < 3 or not size[0] or not size[1]:
+        return None
+    t = np.asarray(t, float)
+    rows = np.asarray(rows, float)
+    step, half = p.angle_step_s * 1000.0, p.angle_window_s * 500.0
+    cum = np.vstack([np.zeros(6), np.cumsum(rows[:, 4:10], axis=0)])
+    out: list[tuple[float, float, float, np.ndarray]] = []
+    for tc in np.arange(np.ceil(t[0] / step) * step, t[-1] + 1.0, step):
+        lo, hi = np.searchsorted(t, tc - half, "left"), np.searchsorted(t, tc + half, "right")
+        if hi - lo < p.motion_min_cover * p.angle_window_s * p.motion_fps:
+            continue
+        n, sx, sy, sxx, sxy, syy = cum[hi] - cum[lo]
+        if n < p.motion_min_pixels:
+            continue
+        mx, my = sx / n, sy / n
+        values, vectors = np.linalg.eigh(np.array([[sxx / n - mx * mx, sxy / n - mx * my],
+                                                   [sxy / n - mx * my, syy / n - my * my]]))
+        total = float(values.sum())
+        if total <= 1e-12 or np.sqrt(total) < p.motion_min_rms:
+            continue
+        coherence = float((values[1] - values[0]) / total)
+        if coherence < p.motion_coherence:
+            continue
+        out.append((float(tc), tilt_of(vectors[:, 1]), coherence, np.median(rows[lo:hi, :4], axis=0)))
+    if not out:
+        return None
+    return {"t": np.array([r[0] for r in out]), "tilt": np.array([r[1] for r in out]),
+            "ratio": np.array([r[2] for r in out]), "box": np.stack([r[3] for r in out]),
+            "size": np.array([int(size[0]), int(size[1])]), "step": step}
+
+
+def rotation_of(found: dict[str, np.ndarray] | None, p: RollParams = DEFAULT_PARAMS, source: str = "boxes"
+                ) -> Rotation | None:
+    """The scene's rotation from usable windows (angle_windows or motion_windows): the reference is the mean angle of
+    the first init_s seconds of usable windows from the first window that has init_min_s of them, the rotation the
     windows' angles from it, smoothed over smooth_s. None when there are no usable windows or no reference."""
-    found = angle_windows(parts, p)
     if found is None:
         return None
     t, tilt, ratio = found["t"], found["tilt"], found["ratio"]
@@ -470,18 +528,36 @@ def rotation(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> Rotation | 
     lines = np.array([box_line(tuple(b), size, angle + d) for b, d in zip(found["box"], delta)])
     mid = np.flatnonzero(inside)[inside.sum() // 2]
     return Rotation(t, tilt, delta, lines, ratio, angle, float(t[first] - p.angle_window_s * 500.0),
-                    box_line(tuple(found["box"][mid]), size, angle), float(np.median(ratio[inside])), step)
+                    box_line(tuple(found["box"][mid]), size, angle), float(np.median(ratio[inside])), step, source)
+
+
+def rotation(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> Rotation | None:
+    """The scene's rotation from the penis-to-vulva vector of its part detection (angle_windows, rotation_of)."""
+    return rotation_of(angle_windows(parts, p), p, "boxes")
+
+
+def motion_rotation(motion: tuple | None, p: RollParams = DEFAULT_PARAMS) -> Rotation | None:
+    """The scene's rotation from the motion in its penis box (motion_windows, rotation_of; source "penis")."""
+    return rotation_of(motion_windows(motion, p), p, "penis")
 
 
 def scene_rotation(plan: Any, p: RollParams = DEFAULT_PARAMS) -> Rotation | None:
-    """The rotation of a scene (rotation of its part boxes: `parts_found`, or for a scene without, `roll_parts`); None
-    for a scene that is not eligible (a rest or skipped scene, no stroke)."""
-    return rotation(plan.parts_found or plan.roll_parts, p) if eligible(plan) else None
+    """The rotation of a scene, from one source: the part boxes' penis-to-vulva vector (`parts_found`, or for a scene
+    without, `roll_parts`) or the motion in the penis box (`roll_motion`), whichever measures the angle for more seconds
+    (the box axis on a tie). One source for the whole scene, so that the reference and the angles are of the same line
+    (the two lines differ by a few degrees, up to dozens, and each has its own zero). None for a scene that is not
+    eligible (a rest or skipped scene, no stroke) and one with neither."""
+    if not eligible(plan):
+        return None
+    boxes = rotation(plan.parts_found or plan.roll_parts, p)
+    moved = motion_rotation(getattr(plan, "roll_motion", None), p)
+    return moved if moved is not None and (boxes is None or moved.measured_s > boxes.measured_s) else boxes
 
 
 def scene_axes(plan: Any, p: RollParams = DEFAULT_PARAMS) -> tuple[InitialAxis | None, Rotation | None]:
     """(the scene's initial axis, its rotation). With a rotation the axis is its reference (the zero of the rotation:
-    source "boxes"); without, the first usable source (source_axis), informative only (the scene stays at 50)."""
+    source "boxes" or "penis": where the angles come from); without, the first usable source (source_axis),
+    informative only (the scene stays at 50)."""
     rot = scene_rotation(plan, p)
     return (rot.initial(plan.scene.start_ms, p), rot) if rot is not None else (source_axis(plan, p), None)
 

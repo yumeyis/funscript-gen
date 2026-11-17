@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 側傾軸的角度加上陰莖框內光流的運動方向（commit: `Measure the penis's axis from the motion inside its box`）
+- 目的：使用者要求先試用陰莖框內的移動方向當陰莖的軸，不需要陰部框（陰部框的召回率讓部位框的角度只涵蓋 9.1% 的行程時間）。
+- 修改：新 `tracking/penisflow.py`（陰莖框內的 Farneback 光流減去框外的中位數，逐幀存方向張量的和，磁碟快取）、`pipeline.collect_roll_motion`／`PartScan.roll_scan`／`ScenePlan.roll_motion`（`ROLL_BOXES_VERSION` 4，舊分析仍可載入）、`roll.motion_windows`／`rotation_of`／`scene_rotation`（每個鏡頭用量到秒數較長的來源，一樣長用部位框）；顯示的來源標籤沿用「陰莖動作」，除錯 JSON 加 `rotation.source`；`scripts/experiments/penis_flow_axis.py`（離線可行性）與 `roll_rotation.py --motion`；說明文字與文件。
+- 驗證：`uv run pytest` 通過；主軸逐點相同（dev3 replay 46 個檔案；含 `--roll` 的完整跑 D01、A04、AU03 × 2 設定 6／6）。量得到角度 9.1% → 35.7% 的行程時間，位置不是 50 的 3.1% → 10.2%；和部位框的軸中位差 5.7 度（扣掉每個鏡頭的固定偏差 2.2 度）；每秒影片約 0.6 CPU 秒（46 段第一次 236 秒、快取後 3 秒）。未和人工腳本或裝置比對。
+
 ## 2026-11-17 — 側傾軸改以陰莖相對初始軸的轉動為準（commit: `Drive roll by the penis's rotation from its initial axis`）
 - 目的：使用者選了「以初始軸為基準」：初始軸是 0 度，側傾跟著陰莖在鏡頭中轉了幾度，不再用和畫面垂直線的夾角與側向偏移。
 - 修改：`roll.py` 重寫（部位框每 3 秒視窗的主軸角度，以 180 度為週期折回，平滑 2.5 秒、5 度死區，量不到時撐 3 秒再緩回 50，鏡頭一開始是 50、交界漸變）；刪除 `tilt_level`、側向偏移的閘門與 `roll_tilt_gain`，`--roll-gain` 改為每度幾點（預設 1）；開 `--roll` 時對沒有部位框的鏡頭整段偵測（1 fps 掃描、5 fps 偵測，`roll_parts`，`ROLL_BOXES_VERSION` 3）；鏡頭表「初始軸與轉動」欄、除錯 JSON 的 `rotation`、預覽的白色虛線（初始軸）與黃線（目前量到的軸）與「轉動 +N°」、CLI 列出有轉動的鏡頭；`scripts/experiments/roll_rotation.py` 量涵蓋率（取代 `roll_cue.py`、`roll_tilt.py`）；語言包與文件同步。
