@@ -256,8 +256,17 @@ def test_the_ai_shaft_gives_the_axis_first_and_must_be_long_enough():
     assert axis.source == "ai" and axis.tilt == pytest.approx(26.57, abs=0.01) and axis.confidence == 1.0
     base_to_tip_reversed = roll.initial_axis(_stroking(direction=(-50.0, 100.0)))
     assert base_to_tip_reversed.tilt == pytest.approx(axis.tilt)  # a line: base and tip do not matter
-    short = _stroking(direction=(3.0, -10.0), sign_pattern=_pattern([(0, -1), (0, 1)]))
-    assert roll.initial_axis(short).source == "flow"  # too short: the next source
+    short = _stroking(direction=(3.0, -10.0), parts_found=_parts(20))
+    assert roll.initial_axis(short).source == "boxes"  # too short: the next source
+    assert roll.initial_axis(_stroking(direction=(3.0, -10.0))) is None  # ... and without one, no axis
+
+
+def test_the_ai_shaft_line_runs_through_the_shaft_points_top_first():
+    plan = _stroking(direction=(60.0, -120.0), shaft=(0.4, 0.7, 0.5, 0.4))  # base low and left, tip high and right
+    assert roll.initial_axis(plan).line == (0.5, 0.4, 0.4, 0.7)
+    reversed_ = _stroking(direction=(-60.0, 120.0), shaft=(0.5, 0.4, 0.4, 0.7))  # base at the top: the same line
+    assert roll.initial_axis(reversed_).line == (0.5, 0.4, 0.4, 0.7)
+    assert roll.initial_axis(_stroking(direction=(60.0, -120.0))).line is None  # an older analysis has no points
 
 
 def test_the_part_boxes_give_the_stroke_axis_of_the_first_seconds():
@@ -290,30 +299,130 @@ def test_without_a_stroke_the_boxes_fall_back_to_the_direction_of_the_mean_vecto
     assert roll.initial_axis(_stroking(parts_found=(times, sparse, SIZE))) is None
 
 
-def test_the_flow_pattern_is_the_last_source_and_needs_one_clear_line():
-    lean = (np.sin(np.radians(-35)), -np.cos(np.radians(-35)))
-    plan = _stroking(sign_pattern=_pattern([lean, tuple(-c for c in lean)] * 3))
+def _penis_only(seconds: float = 6.0, box=(450.0, 90.0, 510.0, 270.0), present=lambda i: True):
+    """(times, boxes, size) with a penis box (frame pixels) in every frame and no vulva."""
+    times = [i * 1000 / FPS for i in range(int(seconds * FPS))]
+    return times, [[(box, "penis", 0.9)] if present(i) else [] for i in range(len(times))], SIZE
+
+
+def _box_pattern(lean_deg: float, box=(450.0, 90.0, 510.0, 270.0), outside=(1.0, 0.0), rows: int = 6, cols: int = 8):
+    """A flow pattern of the 960 x 540 frame: vectors along a line `lean_deg` from vertical in the cells whose centres
+    lie inside `box` (alternating directions), `outside` in every other cell."""
+    a = np.radians(lean_deg)
+    along = np.array([np.sin(a), -np.cos(a)])
+    out = np.zeros((rows, cols, 2), np.float32)
+    for r in range(rows):
+        for c in range(cols):
+            x, y = (c + 0.5) / cols * SIZE[0], (r + 0.5) / rows * SIZE[1]
+            inside = box[0] <= x <= box[2] and box[1] <= y <= box[3]
+            out[r, c] = (along * (1 if (r + c) % 2 else -1) if inside else np.asarray(outside) * 3)
+    return out
+
+
+BOX = (400.0, 90.0, 560.0, 270.0)  # holds the cells at x 420, 540 and y 135, 225 of _box_pattern's grid
+
+
+def _seen(lean_deg: float) -> dict:
+    """ScenePlan fields for a penis in BOX whose motion leans `lean_deg` from vertical."""
+    return dict(parts_found=_penis_only(box=BOX), sign_pattern=_box_pattern(lean_deg, BOX))
+
+
+def test_the_penis_box_alone_gives_the_axis_of_the_motion_inside_it_only():
+    # cell centres lie at x = 60 + 120 k and y = 45 + 90 k: this box holds the columns 420, 540 and the rows 135, 225
+    box = (400.0, 90.0, 560.0, 270.0)
+    plan = _stroking(parts_found=_penis_only(box=box), sign_pattern=_box_pattern(25, box))  # the rest moves sideways
     axis = roll.initial_axis(plan)
-    assert axis.source == "flow" and axis.tilt == pytest.approx(-35, abs=0.1) and axis.confidence > 0.99
-    assert roll.initial_axis(_stroking(sign_pattern=_pattern([(1, 0), (0, 1), (-1, 0), (0, -1)]))) is None
-    assert roll.initial_axis(_stroking()) is None  # no source at all
+    assert axis.source == "penis" and axis.tilt == pytest.approx(25, abs=0.1) and axis.confidence > 0.99
+    # the line goes through the box's centre, 0.8 of its longer side long, its top leaning right
+    tx, ty, bx, by = axis.line
+    assert (tx + bx) / 2 == pytest.approx(480 / 960) and (ty + by) / 2 == pytest.approx(180 / 540)
+    assert np.hypot((tx - bx) * 960, (ty - by) * 540) == pytest.approx(0.8 * 180) and tx > bx and ty < by
+    assert roll.initial_axis(_stroking(parts_found=_penis_only(box=box), sign_pattern=_box_pattern(-40, box))).tilt \
+        == pytest.approx(-40, abs=0.1)
+    # only the cells inside the box count: the same pattern read in a box elsewhere is the sideways motion there
+    elsewhere = (600.0, 90.0, 840.0, 270.0)
+    other = roll.initial_axis(_stroking(parts_found=_penis_only(box=elsewhere), sign_pattern=_box_pattern(25, box)))
+    assert other.source == "penis" and other.tilt == pytest.approx(90) and other.reason() == "horizontal"
+
+
+def test_the_penis_box_needs_a_pattern_that_covers_it_and_one_clear_line():
+    box = (400.0, 90.0, 560.0, 270.0)
+    parts = _penis_only(box=box)
+    covered = _box_pattern(25, box)
+    assert roll.initial_axis(_stroking(parts_found=parts, sign_pattern=covered)) is not None
+    # the pattern is zero where the saved region did not reach: the box is not covered
+    empty = covered.copy()
+    empty[1:5, 3:5] = 0.0
+    assert roll.initial_axis(_stroking(parts_found=parts, sign_pattern=empty)) is None
+    half = covered.copy()
+    half[1:3, 3:5] = 0.0
+    half[1, 3] = covered[1, 3]  # one of the box's four cells is covered: below min_box_cover
+    assert roll.penis_pattern_axis(half, box, SIZE) is None
+    assert roll.initial_axis(_stroking(parts_found=parts)) is None  # no pattern at all
+    # directions spread over the circle inside the box: not coherent
+    spread = covered.copy()
+    for k, (r, c) in enumerate([(r, c) for r in range(6) for c in range(8) if 400 <= (c + .5) * 120 <= 560
+                                and 90 <= (r + .5) * 90 <= 270]):
+        spread[r, c] = (np.cos(k * 2.4), np.sin(k * 2.4))
+    assert roll.initial_axis(_stroking(parts_found=parts, sign_pattern=spread)) is None
+    # a box of fewer than min_box_cells cells
+    tiny = (450.0, 100.0, 520.0, 140.0)
+    assert roll.penis_pattern_axis(_box_pattern(25, tiny), tiny, SIZE) is None
+    # the penis must show for init_min_s seconds of the first seconds
+    brief = _penis_only(present=lambda i: i < 10)
+    assert roll.initial_axis(_stroking(parts_found=brief, sign_pattern=covered)) is None
+
+
+def test_the_boxes_shape_alone_never_gives_the_sign():
+    # a tall box and a flow pattern that says "\\": the axis follows the motion; without the motion there is none
+    box = (400.0, 90.0, 560.0, 270.0)
+    tall = _penis_only(box=box)
+    assert roll.initial_axis(_stroking(parts_found=tall)) is None
+    assert roll.initial_axis(_stroking(parts_found=tall, sign_pattern=_box_pattern(-30, box))).tilt < 0
+    assert roll.initial_axis(_stroking(parts_found=tall, sign_pattern=_box_pattern(30, box))).tilt > 0
+
+
+def test_a_scene_without_a_penis_has_no_axis_whatever_the_region_moves_like():
+    pattern = _box_pattern(25, (0.0, 0.0, 960.0, 540.0))  # one clear line over the whole picture
+    assert roll.initial_axis(_stroking(sign_pattern=pattern)) is None
+    assert roll.initial_axis(_stroking(sign_pattern=pattern, parts_found=_penis_only(present=lambda i: False))) is None
+    assert roll.initial_axis(_stroking()) is None
+
+
+def test_the_sources_come_in_order_and_the_extra_boxes_stand_in_for_missing_ones():
+    box = (400.0, 90.0, 560.0, 270.0)
+    pattern = _box_pattern(25, box)
+    both = dict(parts_found=_parts(20, axis=(np.sin(np.radians(-30)), -np.cos(np.radians(-30)))), sign_pattern=pattern)
+    assert roll.initial_axis(_stroking(direction=(50.0, -100.0), **both)).source == "ai"
+    assert roll.initial_axis(_stroking(**both)).source == "boxes"  # the vulva box's axis before the penis alone
+    # no usable stroke in the penis-to-vulva vector: the penis alone
+    on_top = [[((400, 90, 560, 270), "penis", 0.9), ((401, 90, 561, 270), "pussy", 0.9)] for _ in range(60)]
+    plan = _stroking(parts_found=([i * 100.0 for i in range(60)], on_top, SIZE), sign_pattern=pattern)
+    assert roll.initial_axis(plan).source == "penis" and roll.initial_axis(plan).tilt == pytest.approx(25, abs=0.1)
+    # roll_parts are used only where the part check has no boxes
+    head = _penis_only(box=box)
+    assert roll.initial_axis(_stroking(roll_parts=head, sign_pattern=pattern)).source == "penis"
+    assert roll.initial_axis(_stroking(roll_parts=_parts(20), sign_pattern=pattern)).source == "boxes"
+    first = roll.initial_axis(_stroking(parts_found=_parts(20), roll_parts=head, sign_pattern=pattern))
+    assert first.source == "boxes" and first.tilt == pytest.approx(0, abs=1.0)  # parts_found, not roll_parts
 
 
 def test_rest_skipped_and_strokeless_scenes_have_no_axis():
-    pattern = _pattern([(0.0, -1.0), (0.0, 1.0)])
-    assert roll.initial_axis(_stroking(sign_pattern=pattern)) is not None
-    assert roll.initial_axis(_stroking(sign_pattern=pattern, rest=True)) is None
-    assert roll.initial_axis(_stroking(sign_pattern=pattern, skip=True)) is None
-    assert roll.initial_axis(_stroking(sign_pattern=pattern, mode="pose")) is None
-    assert roll.initial_axis(ScenePlan(Scene(0, 0, 10_000), sign_pattern=pattern)) is None  # no signal
-    nothing = _stroking(sign_pattern=pattern)
+    box = (400.0, 90.0, 560.0, 270.0)
+    seen = dict(parts_found=_penis_only(box=box), sign_pattern=_box_pattern(25, box))
+    assert roll.initial_axis(_stroking(**seen)) is not None
+    assert roll.initial_axis(_stroking(rest=True, **seen)) is None
+    assert roll.initial_axis(_stroking(skip=True, **seen)) is None
+    assert roll.initial_axis(_stroking(mode="pose", **seen)) is None
+    assert roll.initial_axis(ScenePlan(Scene(0, 0, 10_000), **seen)) is None  # no signal
+    nothing = _stroking(**seen)
     nothing.signal.actions = []
     assert roll.initial_axis(nothing) is None
 
 
 def test_a_clear_tilt_sets_the_level_and_a_small_or_horizontal_one_does_not():
     P = roll.DEFAULT_PARAMS
-    axis = lambda tilt: roll.InitialAxis(tilt, "flow", 1.0)  # noqa: E731
+    axis = lambda tilt: roll.InitialAxis(tilt, "penis", 1.0)  # noqa: E731
     assert roll.tilt_level(None, 1.0) == 50
     assert roll.tilt_level(axis(25), 1.0) == 75 and roll.tilt_level(axis(-25), 1.0) == 25  # right: above 50
     assert roll.tilt_level(axis(25), 0.5) == 62.5 and roll.tilt_level(axis(25), 0.0) == 50
@@ -341,10 +450,9 @@ def test_the_scene_levels_are_held_and_ramp_straight_across_the_cuts():
 
 
 def test_derive_axes_holds_each_scenes_tilt_and_leaves_the_stroke_alone():
-    lean = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
-    plans = [_stroking(0, sign_pattern=_pattern([lean, tuple(-c for c in lean)])),  # +25: level 75
-             _stroking(1, sign_pattern=_pattern([(0.0, -1.0), (0.0, 1.0)])),  # vertical: 50
-             _stroking(2, sign_pattern=_pattern([(1.0, 0.0), (-1.0, 0.0)])),  # horizontal: 50
+    plans = [_stroking(0, **_seen(25)),  # +25: level 75
+             _stroking(1, **_seen(0)),  # vertical: 50
+             _stroking(2, **_seen(90)),  # horizontal: 50
              _stroking(3, direction=(-60.0, -100.0))]  # AI, leaning left: 31 degrees: level 19
     script = Funscript([Action(0, 0), Action(20_000, 100), Action(39_999, 0)], metadata={"title": "clip"})
     before = list(script.actions)
@@ -366,12 +474,11 @@ def test_derive_axes_holds_each_scenes_tilt_and_leaves_the_stroke_alone():
 
 def test_the_sideways_shift_is_added_to_the_scenes_tilt():
     lean = (np.sin(np.radians(20)), -np.cos(np.radians(20)))
-    tilted = _stroking(0, 0.0, 40_000.0, sign_pattern=_pattern([lean, tuple(-c for c in lean)]))  # level 70 throughout
+    tilted = _stroking(0, 0.0, 40_000.0, **_seen(20))  # level 70 throughout
     plain = derive_axes(_script(), [tilted], PipelineOptions(roll=True))["R1"].actions
     assert {a.pos for a in plain} == {70}
-    both = _stroking(1, 0.0, 40_000.0, sign_pattern=_pattern([lean, tuple(-c for c in lean)]),
-                     parts_found=_parts(40, _sideways, axis=(0.0, 1.0)))
-    # the boxes' axis wins as the source (vertical: no tilt), so use the shaft to keep the tilt and the boxes for the shift
+    both = _stroking(1, 0.0, 40_000.0, parts_found=_parts(40, _sideways, axis=(0.0, 1.0)))
+    # the boxes' axis would win as the source (vertical: no tilt), so use the shaft to keep the tilt and the boxes for the shift
     both.direction = (lean[0] * 100, lean[1] * 100)
     acts = derive_axes(_script(), [both], PipelineOptions(roll=True))["R1"].actions
     assert acts[0].pos == 70 and max(a.pos for a in acts) > 75  # 70 plus the shift to the right
@@ -401,17 +508,16 @@ def test_the_scene_table_and_the_debug_file_tell_the_tilt_and_its_source():
     from funscript_gen.pipeline import PipelineResult
     from funscript_gen.report import SCENE_COLUMNS, debug_data, scene_headers, scene_rows, tilt_text
 
-    lean = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
-    plans = [_stroking(0, sign_pattern=_pattern([lean, tuple(-c for c in lean)])),
+    plans = [_stroking(0, **_seen(25)),
              _stroking(1, direction=(-5.0, -100.0)),  # 3 degrees: too small
-             _stroking(2, sign_pattern=_pattern([(1.0, 0.0), (-1.0, 0.0)])),  # horizontal
+             _stroking(2, **_seen(90)),  # horizontal
              _stroking(3),
              ScenePlan(Scene(4, 40_000, 50_000), rest=True)]
     result = PipelineResult(_script(), plans)
     col = SCENE_COLUMNS.index("tilt")
-    assert [r[col] for r in scene_rows(result)] == ["+25°（光流）", "-3°（AI，太小，不滾轉）", "+90°（光流，水平動作，不滾轉）", "-", "-"]
+    assert [r[col] for r in scene_rows(result)] == ["+25°（陰莖動作）", "-3°（AI，太小，不滾轉）", "+90°（陰莖動作，水平動作，不滾轉）", "-", "-"]
     assert len(scene_headers()) == len(SCENE_COLUMNS) and scene_headers()[col] == "傾斜"
-    assert tilt_text(plans[0]) == "+25°（光流）"
+    assert tilt_text(plans[0]) == "+25°（陰莖動作）"
     from funscript_gen import i18n
 
     i18n.set_language("en")
@@ -420,7 +526,8 @@ def test_the_scene_table_and_the_debug_file_tell_the_tilt_and_its_source():
     finally:
         i18n.set_language("zh-TW")
     scenes = debug_data(result)["scenes"]
-    assert scenes[0]["initial_axis"]["source"] == "flow" and scenes[0]["initial_axis"]["unused"] == ""
+    assert scenes[0]["initial_axis"]["source"] == "penis" and scenes[0]["initial_axis"]["unused"] == ""
+    assert len(scenes[0]["initial_axis"]["line"]) == 4 and scenes[1]["initial_axis"]["line"] is None
     assert scenes[1]["initial_axis"]["unused"] == "small" and scenes[2]["initial_axis"]["unused"] == "horizontal"
     assert scenes[3]["initial_axis"] is None and scenes[4]["initial_axis"] is None
     json.dumps(scenes)
@@ -430,8 +537,155 @@ def test_the_cli_lists_the_tilted_scenes(tmp_path, capsys):
     from funscript_gen import cli
     from funscript_gen.pipeline import PipelineResult
 
-    lean = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
-    plans = [_stroking(0, sign_pattern=_pattern([lean, tuple(-c for c in lean)])), _stroking(1, direction=(-5.0, -100.0))]
+    box = (400.0, 90.0, 560.0, 270.0)
+    plans = [_stroking(0, parts_found=_penis_only(box=box), sign_pattern=_box_pattern(25, box)),
+             _stroking(1, direction=(-5.0, -100.0))]
     cli._report(PipelineResult(_script(), plans), PipelineOptions(roll=True), tmp_path / "v.funscript", False)
     out = " ".join(capsys.readouterr().out.split())
-    assert "initial penis axis found in 2 of 2 scenes, tilted (roll) in 1: 0 +25 deg (flow)" in out
+    assert "initial penis axis found in 2 of 2 scenes, tilted (roll) in 1: 0 +25 deg (penis)" in out
+
+
+# ---------------------------------------------------------------- the extra boxes for the initial axis
+
+def _head_detect(calls: list):
+    """detect_span stand-in per scene (index = start // 10000): scene 0 has a penis at every fps, scene 1 only at the
+    head's rate (not in the 1 fps scan), scene 2 never."""
+    from funscript_gen.tracking import parts
+
+    def detect_span(detector, video, start_ms, end_ms, fps, conf=parts.CONF, stop=None):
+        calls.append((start_ms, end_ms, fps))
+        scene = int(start_ms // 10000)
+        times = list(np.arange(start_ms, end_ms, 1000 / fps))
+        seen = scene == 0 or (scene == 1 and fps > 1.0)
+        box = ((400.0, 90.0, 560.0, 270.0), "penis", 0.9)
+        return times, [[box] if seen else [] for _ in times], SIZE
+    return detect_span
+
+
+def _scenes_to_detect() -> list[ScenePlan]:
+    t = np.arange(240) * 1000 / 30
+    plans = []
+    for k in range(5):
+        plan = ScenePlan(Scene(k, k * 10_000.0, k * 10_000.0 + 8_000.0), source=(t + k * 10_000.0, np.sin(t)))
+        plan.flow_position = plan.source
+        plans.append(plan)
+    plans[3].direction, plans[3].flow_position = (50.0, -100.0), None  # the AI's shaft: no boxes needed
+    plans[4].rest = True
+    return plans
+
+
+def test_the_head_of_a_scene_without_boxes_is_detected_for_roll_apart_from_the_direction_checks(monkeypatch):
+    from funscript_gen import pipeline
+    from funscript_gen.tracking import parts
+
+    calls: list = []
+    monkeypatch.setattr(parts, "detect_span", _head_detect(calls))
+    opts = PipelineOptions()
+    plain = _scenes_to_detect()
+    pipeline.collect_parts(plain, None, opts, detector=object())
+    assert [p.parts_found is not None for p in plain] == [True, False, False, False, False]
+    assert [p.scene.index for p in pipeline.roll_todo(plain)] == [1, 2]  # no boxes, no usable shaft, not at rest
+    calls.clear()
+    plans = _scenes_to_detect()
+    scan = pipeline.PartScan([p.scene for p in plans], None, opts, detector=object())
+    try:
+        pipeline.collect_parts(plans, None, opts, scan=scan)
+        before = len(calls)
+        pipeline.collect_roll_parts(plans, scan)
+    finally:
+        scan.close()
+    # the part check's boxes are exactly what they were without the roll detection
+    assert [p.parts_found for p in plans] == [p.parts_found for p in plain]
+    assert [p.roll_parts is not None for p in plans] == [False, True, True, False, False]
+    assert plans[0].roll_parts is None  # it has the part check's boxes already
+    start, end = plans[1].roll_parts[0][0], plans[1].roll_parts[0][-1]
+    assert start == 10_000.0 and end < 16_000.0 and len(plans[1].roll_parts[0]) == 60  # the first 6 s at part_fps
+    assert [c for c in calls[before:] if c[2] != 10.0] == []
+    assert plans[1].roll_parts[1][0][0][1] == "penis" and not any(plans[2].roll_parts[1])
+    assert roll.penis_box(plans[1].roll_parts, min_s=2.0) is not None and roll.penis_box(plans[2].roll_parts) is None
+
+
+def test_collect_roll_parts_does_nothing_without_a_detector(monkeypatch):
+    from funscript_gen import pipeline
+    from funscript_gen.tracking import parts
+
+    def broken(*args, **kwargs):
+        raise OSError("offline")
+
+    monkeypatch.setattr(parts, "PartDetector", broken)
+    plans = _scenes_to_detect()
+    scan = pipeline.PartScan([p.scene for p in plans], None, PipelineOptions(), defer=True)
+    assert scan.error == "offline"
+    pipeline.collect_roll_parts(plans, scan)
+    assert all(p.roll_parts is None for p in plans)
+
+
+def test_an_analysis_with_roll_serves_a_run_with_or_without_it_and_one_without_serves_only_the_latter(tmp_path):
+    from funscript_gen.options import analysis_key
+    from funscript_gen.pipeline import VideoAnalysis
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    st = (video.stat().st_size, video.stat().st_mtime_ns)
+    key = analysis_key(resolve({}))
+    plain, with_roll = VideoAnalysis(video, key, [], None, st), VideoAnalysis(video, key, [], None, st, roll_boxes=True)
+    assert plain.serves(video, key) and with_roll.serves(video, key)
+    assert with_roll.serves(video, key, roll=True) and not plain.serves(video, key, roll=True)
+
+
+def test_an_older_analysis_without_the_new_fields_still_loads(tmp_path):
+    import pickle
+
+    from funscript_gen.pipeline import ANALYSIS_FORMAT, VideoAnalysis, load_analysis, save_analysis
+
+    plan = ScenePlan(Scene(0, 0.0, 5000.0), parts_found=([0.0, 100.0, 200.0], [[], [], []], SIZE))
+    analysis = VideoAnalysis(tmp_path / "v.mp4", {"fps": 10.0}, [plan], None, stat=(1, 2))
+    for obj, names in ((plan, ("shaft", "roll_parts")), (analysis, ("roll_boxes",))):
+        for name in names:  # what a file saved before these fields existed holds
+            obj.__dict__.pop(name, None)
+    with open(tmp_path / "old.pkl", "wb") as f:
+        pickle.dump({"format": ANALYSIS_FORMAT, "analysis": analysis}, f)
+    loaded = load_analysis(tmp_path / "old.pkl")
+    assert "shaft" not in loaded.plans[0].__dict__ and loaded.plans[0].shaft is None and loaded.plans[0].roll_parts is None
+    assert loaded.roll_boxes is False and loaded.plans[0].parts_found[2] == SIZE
+    save_analysis(loaded, tmp_path / "again.pkl")  # and it can be saved and loaded again
+    assert load_analysis(tmp_path / "again.pkl").plans[0].shaft is None
+    # the new fields survive a round trip
+    plan.shaft, plan.roll_parts, analysis.roll_boxes = (0.1, 0.2, 0.3, 0.4), ([0.0], [[]], SIZE), True
+    save_analysis(analysis, tmp_path / "new.pkl")
+    back = load_analysis(tmp_path / "new.pkl")
+    assert back.plans[0].shaft == (0.1, 0.2, 0.3, 0.4) and back.plans[0].roll_parts[2] == SIZE and back.roll_boxes
+
+
+def test_analysing_with_roll_adds_the_head_boxes_and_changes_nothing_else(tmp_path, monkeypatch):
+    from test_synthetic import synthetic_clip
+
+    from funscript_gen.pipeline import analyze_video, render
+    from funscript_gen.tracking import parts
+
+    scan_confs = []
+
+    class Detector:  # sees a penis only at the lower confidence the head's detection uses, not in the 1 fps scan
+        device = "CPUExecutionProvider"
+
+        def __call__(self, image, conf=parts.CONF, iou=0.7):
+            scan_confs.append(conf)
+            return [((100.0, 50.0, 140.0, 130.0), "penis", 0.2)] if conf < 0.2 else []
+
+    monkeypatch.setattr(parts, "PartDetector", lambda **kwargs: Detector())
+    synthetic_clip(tmp_path / "syn.mp4")
+    base = dict(use_ai=False, flow_workers=2)
+    off = analyze_video(tmp_path / "syn.mp4", PipelineOptions(**base))
+    scan_confs.clear()
+    on = analyze_video(tmp_path / "syn.mp4", PipelineOptions(roll=True, **base))
+    assert not off.roll_boxes and on.roll_boxes
+    assert all(p.roll_parts is None for p in off.plans) and all(p.roll_parts is not None for p in on.plans)
+    assert [p.parts_found for p in on.plans] == [p.parts_found for p in off.plans]  # the part check's boxes: the same
+    assert 0.15 in scan_confs  # the head was detected at part_conf
+    assert render(on, PipelineOptions(**base)).funscript.actions == render(off, PipelineOptions(**base)).funscript.actions
+    assert on.serves(tmp_path / "syn.mp4", off.key, roll=True) and not off.serves(tmp_path / "syn.mp4", off.key, roll=True)
+    # without the part check the scan does not run: only the heads are detected
+    scan_confs.clear()
+    only = analyze_video(tmp_path / "syn.mp4", PipelineOptions(roll=True, part_sign=False, **base))
+    assert only.roll_boxes and all(p.parts_found is None and p.roll_parts is not None for p in only.plans)
+    assert set(scan_confs) == {0.15}  # no scan at the model's confidence

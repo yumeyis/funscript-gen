@@ -36,13 +36,14 @@ def debug_data(result: PipelineResult) -> dict:
 
 
 def _axis_data(plan) -> dict | None:
-    """The scene's initial penis axis for the debug file: tilt (degrees), source, confidence and why it does not drive
-    roll ("horizontal", "small" or "")."""
+    """The scene's initial penis axis for the debug file: tilt (degrees), source ("ai", "boxes" or "penis"),
+    confidence, where the line is (top x, y, bottom x, y in 0..1 of the picture; null when not known) and why it does
+    not drive roll ("horizontal", "small" or "")."""
     axis = initial_axis(plan)
     if axis is None:
         return None
     return {"tilt": round(axis.tilt, 1), "source": axis.source, "confidence": round(axis.confidence, 2),
-            "unused": axis.reason()}
+            "line": [round(v, 4) for v in axis.line] if axis.line else None, "unused": axis.reason()}
 
 
 def possibly_inverted(result: PipelineResult) -> list[int]:

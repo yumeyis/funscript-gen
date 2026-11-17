@@ -189,6 +189,7 @@ class ScenePlan:
     error: str | None = None
     signal: ProcessedSignal | None = None
     direction: tuple[float, float] | None = None  # stroke direction in image pixels (shaft base -> tip)
+    shaft: tuple[float, float, float, float] | None = None  # the AI's shaft points (base x, y, tip x, y) in 0..1
     skip: bool = False  # no actions for this scene
     rest: bool = False  # skipped because nobody is in the picture: holds at the top of the output range
     note: str = ""
@@ -226,6 +227,9 @@ class ScenePlan:
     pick_pattern: np.ndarray | None = None
     pick_margin: float | None = None
     parts_found: tuple | None = None  # (times, boxes, frame size) at part_fps; None: no penis, or not detected
+    # The same for the first seconds of a scene that has no parts_found, detected for the roll axis only (roll.py's
+    # initial axis; analysed with roll on, collect_roll_parts). Kept apart: the direction checks never see it.
+    roll_parts: tuple | None = None
     base_note: str = ""
     pick_note: str = ""
     range_error: str | None = None  # the stroke range call failed
@@ -258,6 +262,7 @@ class VideoAnalysis:
     flow_device: str | None = None  # "CPU", or "OpenCL: <GPU>" (None: no optical flow)
     ai_notice: str | None = None  # the AI was asked for but unreachable, so the run went without it (text of that time)
     sha256: str = ""  # of the video file (fileid.file_hash); "": saved by an older version
+    roll_boxes: bool = False  # the scenes without part boxes were detected for the roll axis (ScenePlan.roll_parts)
 
     def same_video(self, video: str | Path) -> bool:
         """Whether `video` is the file this analysis was made from: the same content wherever it lies now. An
@@ -272,10 +277,12 @@ class VideoAnalysis:
             return False
         return Path(video).resolve() == self.video.resolve() and (st.st_size, st.st_mtime_ns) == self.stat
 
-    def serves(self, video: str | Path, key: dict) -> bool:
+    def serves(self, video: str | Path, key: dict, roll: bool = False) -> bool:
         """Whether rendering this analysis gives what a full run of `video` with settings `key` would. Without the
-        part check, an analysis with part detection still serves (its boxes are just not used)."""
-        if not self.same_video(video):
+        part check, an analysis with part detection still serves (its boxes are just not used). With `roll` (the roll
+        axis is wanted) it must also hold the boxes the roll axis's initial axis needs (`roll_boxes`); an analysis
+        made with roll serves a run without it."""
+        if not self.same_video(video) or (roll and not self.roll_boxes):
             return False
         from funscript_gen.options import BY_NAME
 
@@ -569,6 +576,7 @@ def _apply_focus(plan: ScenePlan, analysis, fmt: str) -> None:
             d = ((tx - bx) * w, (ty - by) * h)  # pixels, so the aspect ratio is right
             if np.hypot(*d) > 0.01 * max(w, h):
                 plan.direction = d
+                plan.shaft = (float(bx), float(by), float(tx), float(ty))
 
 
 def _apply_hybrid(plan: ScenePlan, analysis: HybridAnalysis, fmt: str) -> None:
@@ -861,6 +869,21 @@ class PartScan:
         return cached_detect_span(self.detector, self.video, scene.start_ms, scene.end_ms, o.part_fps,
                                   conf=o.part_conf, stop=self.stop, pool=self.pieces)
 
+    def start_head(self, scene: Scene) -> Future:
+        """Queue the detection of the scene's first roll.DEFAULT_PARAMS.init_s seconds (the roll axis's boxes)."""
+        assert self.pool is not None
+        return self.pool.submit(self._detect_head, scene)
+
+    def _detect_head(self, scene: Scene):
+        from funscript_gen import roll
+        from funscript_gen.tracking.parts import cached_detect_span
+
+        o = self.opts
+        end = min(scene.end_ms, scene.start_ms + roll.DEFAULT_PARAMS.init_s * 1000.0)
+        found = cached_detect_span(self.detector, self.video, scene.start_ms, end, o.part_fps, conf=o.part_conf,
+                                   stop=self.stop, pool=self.pieces)
+        return None if self.stop.is_set() or not found[0] else found
+
     def close(self) -> None:
         self.stop.set()
         for pool in (self.pool, self.pieces):  # the scenes first: they wait for their pieces
@@ -875,7 +898,7 @@ def collect_parts(plans: list[ScenePlan], video: Path, opts: PipelineOptions, de
     reports progress and may raise to cancel. Returns (the detector's onnxruntime provider, why the detector could
     not be used); the provider is None when no scene needed it.
     """
-    todo = [p for p in plans if p.flow_position is not None and not p.skip]
+    todo = part_todo(plans)
     own = scan is None and bool(todo)
     if own:
         scan = PartScan([p.scene for p in todo], video, opts, detector)
@@ -896,6 +919,35 @@ def collect_parts(plans: list[ScenePlan], video: Path, opts: PipelineOptions, de
         if own:
             scan.close()
     return scan.device, None
+
+
+def part_todo(plans: list[ScenePlan]) -> list[ScenePlan]:
+    """The scenes the part check detects (collect_parts): flow scenes whose sign is open."""
+    return [p for p in plans if p.flow_position is not None and not p.skip]
+
+
+def roll_todo(plans: list[ScenePlan]) -> list[ScenePlan]:
+    """The scenes that need boxes for the roll axis's initial axis: flow scenes with a stroke source that have neither
+    the part check's boxes nor a usable AI shaft."""
+    from funscript_gen import roll
+
+    return [p for p in plans if p.mode == "flow" and not p.skip and not p.rest and p.source is not None
+            and p.parts_found is None and not (p.direction is not None
+                                               and np.hypot(*p.direction) >= roll.DEFAULT_PARAMS.min_shaft_px)]
+
+
+def collect_roll_parts(plans: list[ScenePlan], scan: PartScan, tick: Callable[[float], None] | None = None) -> None:
+    """The boxes of the first seconds of the scenes in `roll_todo`, into `roll_parts` (the roll axis's initial axis,
+    see ScenePlan.roll_parts). Detection is cached like the part check's. `tick(share)` reports progress and may
+    raise to cancel. Nothing when the detector could not be loaded."""
+    todo = roll_todo(plans)
+    if scan.error is not None or scan.pool is None:
+        return
+    jobs = [(p, scan.start_head(p.scene)) for p in todo]
+    for k, (plan, job) in enumerate(jobs):
+        plan.roll_parts = job.result()
+        if tick:
+            tick((k + 1) / len(jobs))
 
 
 def finalize(plans: list[ScenePlan], opts: PipelineOptions) -> list[Action]:
@@ -964,11 +1016,22 @@ def analyze_video(video: str | Path, opts: PipelineOptions | None = None, progre
     scenes = detect_scenes(video, threshold=opts.scene_threshold, on_frame=lambda t: report("scenes", t))
     # The part check's detection runs alongside the flow and the AI: B03 on the CPU 158 -> 119 s (81 s without it).
     # With the AI, only the scenes it saw somebody in are detected (started when its scene analyses are in).
-    parts = PartScan(scenes, video, opts, defer=opts.use_ai) if opts.part_sign else None
+    # With roll on the scan is there for its first seconds too: those are only detected once the scenes are known.
+    parts = PartScan(scenes, video, opts, defer=opts.use_ai or not opts.part_sign) \
+        if opts.part_sign or opts.roll else None
+    roll_boxes = False
     try:
         plans = _analyze(video, opts, report, scenes, flow_gpu, parts)
-        device, error = collect_parts(plans, video, opts, tick=lambda share: report("parts", share), scan=parts) \
-            if parts is not None else (None, None)
+        n_check = len(part_todo(plans)) if opts.part_sign else 0
+        n_roll = len(roll_todo(plans)) if opts.roll else 0
+        total = max(n_check + n_roll, 1)
+        device, error = collect_parts(plans, video, opts, tick=lambda share: report("parts", share * n_check / total),
+                                      scan=parts) if parts is not None and opts.part_sign else (None, None)
+        if opts.roll and parts is not None:
+            if not opts.part_sign:
+                device, error = parts.device, parts.error
+            collect_roll_parts(plans, parts, lambda share: report("parts", (n_check + share * n_roll) / total))
+            roll_boxes = parts.error is None
     finally:
         if parts is not None:
             parts.close()  # cancelled or failed: stop detecting
@@ -977,7 +1040,7 @@ def analyze_video(video: str | Path, opts: PipelineOptions | None = None, progre
     envelope = onset_envelope(video)
     flow_device = None if opts.mode == "pose" else f"OpenCL: {devices.opencl_gpu()}" if flow_gpu else "CPU"
     return VideoAnalysis(video, analysis_key(values_of(opts)), plans, envelope, (st.st_size, st.st_mtime_ns),
-                         device, error, flow_device, ai_notice, digest)
+                         device, error, flow_device, ai_notice, digest, roll_boxes)
 
 
 def ai_unreachable(opts: PipelineOptions) -> str | None:
@@ -1071,7 +1134,8 @@ def _analyze(video: Path, opts: PipelineOptions, report: Progress, scenes: list[
     tracks = [[flow_pool.submit(track, lo, hi) for lo, hi in p] for p in spans] if opts.mode != "pose" else []
     try:
         report("ai", 0.0)
-        seen = (lambda ps: parts.start([p.scene for p in ps if not p.skip])) if parts is not None else None
+        seen = (lambda ps: parts.start([p.scene for p in ps if not p.skip])) \
+            if parts is not None and opts.part_sign else None
         plans = plan_scenes(scenes, opts, lambda share: report("ai", share), seen)
         with ThreadPoolExecutor(max_workers=max(1, opts.flow_workers)) as pool:
             jobs = []

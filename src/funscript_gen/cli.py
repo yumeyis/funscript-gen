@@ -142,6 +142,9 @@ def _report(result: PipelineResult, opts, output: Path, debug: bool) -> None:
                         for s in scene_stretches(p.parts_found))
             console.print(f"  roll (R1) measured from the picture, 50 where nothing is clear: {clear:.1f} s with a clear sideways "
                           "shift" + ("" if derived else f" ({gains}): {where}"))
+            if result.analysis is not None and not result.analysis.roll_boxes:
+                console.print("[yellow]  this analysis was made without --roll: scenes without part boxes have no tilt "
+                              "(analyse the video again with --roll for the penis in every scene)[/]")
             axes_found = [(p.scene.index, initial_axis(p)) for p in result.plans]
             tilted = [f"{i} {a.tilt:+.0f} deg ({a.source})" for i, a in axes_found if a is not None and not a.reason()]
             console.print(f"  initial penis axis found in {sum(a is not None for _, a in axes_found)} of {len(result.plans)} "

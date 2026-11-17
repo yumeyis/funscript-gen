@@ -362,13 +362,6 @@ function regionsAt(sc, t) {  // [[box 0..1 or null = whole frame, label, in use]
   if (r.box) out.push([r.box, T("preview.js.region_genital"), focus]);
   return out;
 }
-function axisEnds(box, tilt, pw, ph) {  // [x top, y top, x bottom, y bottom] in the picture's pixels: the initial axis through
-  // the box's centre, its top leaning right for a positive tilt (degrees from vertical), 0.8 of the box's longer side long
-  const [x1, y1, x2, y2] = box || [0, 0, 1, 1];
-  const cx = (x1 + x2) / 2 * pw, cy = (y1 + y2) / 2 * ph, half = 0.4 * Math.max((x2 - x1) * pw, (y2 - y1) * ph);
-  const a = tilt * Math.PI / 180, dx = Math.sin(a) * half, dy = Math.cos(a) * half;
-  return [cx + dx, cy - dy, cx - dx, cy + dy];
-}
 function axisText(ax) {  // the scene's initial axis for the info bar
   return T(ax.used ? "preview.js.tilt" : "preview.js.tilt_off", {tilt: (ax.tilt > 0 ? "+" : "") + ax.tilt.toFixed(0), source: T("preview.js.tilt_" + ax.source)});
 }
@@ -384,7 +377,7 @@ function drawRegions(t) {
   roiCanvas.style.width = video.clientWidth + "px"; roiCanvas.style.height = video.clientHeight + "px";
   const [g, w, h] = setup(roiCanvas);
   g.clearRect(0, 0, w, h);
-  if (!video.videoWidth || !shown.length) return;
+  if (!video.videoWidth) return;
   const k = Math.min(w / video.videoWidth, h / video.videoHeight);  // the picture inside the element (contain)
   const pw = video.videoWidth * k, ph = video.videoHeight * k, ox = (w - pw) / 2, oy = (h - ph) / 2;
   g.font = "600 12px system-ui"; g.textBaseline = "top";
@@ -402,8 +395,8 @@ function drawRegions(t) {
     g.fillRect(x + 2, y + 2, tw, 17);
     g.fillStyle = used ? css("--line") : "#fff"; g.fillText(label, x + 6, y + 4);
   }
-  if (ax) {  // the initial axis, through the region in use (solid: it drives roll; dashed: too small or horizontal)
-    const [tx, ty, bx, by] = axisEnds((shown.find(x => x[2]) || shown[0])[0], ax.tilt, pw, ph);
+  if (ax && ax.line) {  // the initial axis, on the penis (solid: it drives roll; dashed: too small or horizontal)
+    const [tx0, ty0, bx0, by0] = ax.line, tx = tx0 * pw, ty = ty0 * ph, bx = bx0 * pw, by = by0 * ph;
     g.lineCap = "round";
     for (const [width, color] of [[5, "rgba(0,0,0,.55)"], [2.5, ax.used ? "#ffd400" : "rgba(255,255,255,.9)"]]) {
       g.setLineDash(ax.used || width === 5 ? [] : [6, 4]); g.lineWidth = width; g.strokeStyle = color;
@@ -1214,7 +1207,8 @@ def scene_regions(plans) -> dict[int, dict]:
     `box` (x1, y1, x2, y2 in 0..1, None = the whole frame); in the hybrid focus also `alt` (the general region) and
     `dec` ([key frame ms, 1 = the genital region]): each frame uses the region of the nearest key frame. Scenes
     without flow (skipped, resting, skeleton) have none. `axis` is the scene's initial penis axis (roll.initial_axis):
-    `tilt` (degrees, positive: the top leans to the right), `source` and `used` (it drives roll)."""
+    `tilt` (degrees, positive: the top leans to the right), `source`, `used` (it drives roll) and `line` (top x, top y,
+    bottom x, bottom y in 0..1: where the penis is, the line to draw)."""
     from funscript_gen.roll import initial_axis
 
     out = {}
@@ -1230,6 +1224,8 @@ def scene_regions(plans) -> dict[int, dict]:
             out[p.scene.index] = {"hybrid": False, "box": box}
         if (axis := initial_axis(p)) is not None:
             out[p.scene.index]["axis"] = {"tilt": round(axis.tilt, 1), "source": axis.source, "used": not axis.reason()}
+            if axis.line is not None:
+                out[p.scene.index]["axis"]["line"] = [round(v, 4) for v in axis.line]
     return out
 
 

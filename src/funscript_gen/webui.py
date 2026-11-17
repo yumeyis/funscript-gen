@@ -1364,7 +1364,7 @@ def run(video_path, local_path, reference_file, previous, *values, progress=None
     video = local or Path(video_path)
     analysis = previous.result.analysis if isinstance(previous, Job) else None
     if analysis is not None and (previous.opts.ai_settings != opts.ai_settings
-                                 or not analysis.serves(video, analysis_key(settings))):
+                                 or not analysis.serves(video, analysis_key(settings), roll=opts.roll)):
         analysis = None
     try:
         duration = max(probe(video).duration_ms, 1.0)
