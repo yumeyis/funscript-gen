@@ -387,6 +387,9 @@
 
 ## 開發紀錄（最近）
 
+### 2026-11-17 — 修正：重新啟動 Web UI 後語言設定消失
+- 原因：語言存在 `.webui-last.json` 的 `lang` 鍵，但按「產生」或批次時 `remember` 用 `save_last_form` 整個覆寫檔案（表單不含語言），`還原預設設定` 也只保留設定分頁的鍵，兩者都會丟掉 `lang`，下次啟動就退回系統語言。新增 `webui.remember_form`（取代表單值、保留 `lang`），兩處改用它；`tests/test_webui.py` 加回歸測試。只影響記住的設定檔，不動偵測與輸出，沒有跑驗證。
+
 ### 2026-11-17 — 側傾軸的死區改成設定 `--roll-deadband`，預設 0（任何轉動都產生側傾）
 - 使用者要求：死區改成可調，預設不需要門檻，只要有傾斜就生成。以前 `RollParams.deadband` 固定 5 度（超過的部分才算，軟的）；現在刪掉該欄位，唯一來源是 `PipelineOptions.roll_deadband`（`options.OPTIONS` 的 `roll_deadband`：float、度、0–30、render 階段、和 `roll_gain` 同一列、Web UI 滑桿 0–15 每 0.5；CLI `--roll-deadband`；`values_of` 寫進輸出的 metadata）。`roll.scene_level`／`roll_actions` 多一個只能用關鍵字的 `deadband`（預設 0），`axes.derive_axes` 把設定傳進去；0 時位置 = 50 + 倍率 × 平滑後的 Δθ（仍夾在 ±max_swing，撐住／緩回／交界漸變不變）；大於 0 時和以前相同（只算超出的度數，不會在門檻處跳）。`scripts/experiments/roll_rotation.py` 加 `--deadband`（預設 0）。語言包加 `opt.roll_deadband.label／.info`（說明：相對初始軸的度數、0＝每個轉動都算、小值可濾掉抖動，測到的中位數約 1.6 度），`opt.roll.info` 不再寫「小於 5 度」。
 - **預設改變的影響（涵蓋率，`roll_rotation.py out/runs/full-1112/user --detect --motion --deadband 5|0`，同一批 46 段、487 個有行程的鏡頭、5555 秒）**：量得到角度的時間不變（1986 秒、35.7%）；位置不是 50（四捨五入後，倍率 1）的時間：死區 5 度 564 秒（10.2%）→ 死區 0 度 1968 秒（35.4%），也就是量得到角度的時間幾乎都有側傾（剩下的 18 秒推測是轉動小於 0.5 度、四捨五入後仍是 50 的，未逐一確認）；只有部位框時 610 秒（11.0%）不變地對照。轉動量沒變：50／75／90／99% = 1.0／3.4／7.8／25.4 度，所以多出來的 1400 秒側傾幾乎都是 5 度以內的小幅擺動（中位數 1.0 度，貼近量測抖動的 1.6 度），預設的側傾會有很多小幅雜訊；覺得太抖時調 `--roll-deadband`（例如 2–5）。這是使用者的決定，沒有和人工腳本比對（未驗證 0 度是否比 5 度更貼近人工）。

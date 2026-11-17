@@ -588,6 +588,12 @@ def remember_settings_tab(values: dict) -> None:
     save_last_form(load_last_form() | values)
 
 
+def remember_form(values: dict) -> None:
+    """The 產生 form's values, replacing the remembered ones except the language (not part of the form)."""
+    kept = {k: v for k, v in load_last_form().items() if k == LANG_KEY}
+    save_last_form(kept | values)
+
+
 def save_last_form(values: dict) -> None:
     tmp = _last_file.with_name(_last_file.name + ".tmp")
     tmp.write_text(json.dumps(values, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -89,6 +89,16 @@ def test_last_form_round_trip(tmp_path, monkeypatch):
     assert ui.load_last_form() == {}
 
 
+def test_remember_form_keeps_the_language(tmp_path, monkeypatch):
+    from funscript_gen import webui as ui
+
+    monkeypatch.setattr(ui, "_last_file", tmp_path / "last.json")
+    ui.remember_settings_tab({ui.LANG_KEY: "en"})
+    ui.remember_form({"mode": "pose"})
+    assert ui.load_last_form() == {ui.LANG_KEY: "en", "mode": "pose"}
+    assert ui.saved_language() == "en"
+
+
 def test_restore_form_skips_values_that_no_longer_fit():
     import gradio as gr
 

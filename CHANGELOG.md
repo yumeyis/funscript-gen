@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 修正重啟後語言設定消失（commit: `Keep the chosen language when the form is remembered`）
+- 目的：Web UI 選好語言後，按「產生」或「還原預設設定」會把記住的語言蓋掉，重新啟動就要再選一次。
+- 修改：`webui.remember_form` 取代表單值但保留 `lang`，`webui_layout` 的 `remember` 與 `reset_form` 改用；加回歸測試。
+- 驗證：`uv run pytest` 562 通過；不涉及偵測／輸出，未跑驗證。
+
 ## 2026-11-17 — 側傾軸的死區改成設定，預設 0（commit: `Make the roll dead band a setting, off by default`）
 - 目的：使用者要求死區可調，預設不需要門檻，只要有傾斜就生成側傾（原本固定 5 度）。
 - 修改：新設定 `--roll-deadband`（度，0–30，預設 0，和 `--roll-gain` 同一列；Web UI 滑桿、記住的設定與輸出 metadata 都經 `options.OPTIONS`），刪掉 `RollParams.deadband`，`roll.scene_level`／`roll_actions` 與 `derive_axes` 改傳設定值；語言包 zh-TW／en 加說明並重產範本；README（中英）、DEVELOPMENT、PLAN 同步。

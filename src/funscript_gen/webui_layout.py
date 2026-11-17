@@ -149,11 +149,11 @@ def build() -> gr.Blocks:
     from funscript_gen.webui import (
         apply_language, ask_clear, ask_ollama_clear, backend_changed, backend_choices, batch_columns,
         bbox_choices, cancel_run, check_connection, choose, clear_ollama, clear_outputs, current_settings,
-        delete_expired, drop_arrived, fetch_models, flip_at_time, flip_from_table, FORM_NAMES, load_last_form,
+        delete_expired, drop_arrived, fetch_models, flip_at_time, flip_from_table, FORM_NAMES, LANG_KEY, load_last_form,
         LOCAL_FILES, ollama_mode_choices, ollama_status, open_batch_job, open_output_dir, output_list_html,
         output_status, output_store, pick_language, preview_cancel, preview_files, preview_files_whole,
         preview_flip, preview_flip_row, preview_rescene, preview_save, preview_video_uploaded,
-        refresh_outputs, remember_settings_tab, restore_form, run, run_batch_ui, run_ollama, save_beside,
+        refresh_outputs, remember_form, remember_settings_tab, restore_form, run, run_batch_ui, run_ollama, save_beside,
         save_edits, save_last_form, save_retention, save_settings, SCRIPT_SUFFIXES, toggle_reference,
         tool_cleared, tool_headers, tool_inspect, tool_run, tool_where_changed, translated_components, typed,
         ui, _ai_status, _last_file, _PLAYER_TIME_JS, _translated, _url_placeholder,
@@ -461,10 +461,10 @@ def build() -> gr.Blocks:
             toggle_reference, inputs=use_reference, outputs=[reference_ctl, pv_ref_ctl])
 
         def remember(*values):
-            save_last_form(dict(zip(form, values)))
+            remember_form(dict(zip(form, values)))
 
         def reset_form():
-            kept = {k: v for k, v in load_last_form().items() if k in settings_tab}
+            kept = {k: v for k, v in load_last_form().items() if k in settings_tab or k == LANG_KEY}
             if kept:
                 save_last_form(kept)
             else:
