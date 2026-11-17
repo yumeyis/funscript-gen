@@ -136,12 +136,16 @@ def _report(result: PipelineResult, opts, output: Path, debug: bool) -> None:
         if derived:
             console.print(f"  axes derived from the stroke, not measured from the picture ({opts.axes_follow}, {gains}): {where}")
         if "R1" in axes:
-            from funscript_gen.roll import scene_stretches
+            from funscript_gen.roll import initial_axis, scene_stretches
 
             clear = sum((s.t_ms[-1] - s.t_ms[0]) / 1000 for p in result.plans if not (p.skip or p.rest)
                         for s in scene_stretches(p.parts_found))
-            console.print(f"  roll (R1) measured from the part boxes: {clear:.1f} s with a clear sideways shift, 50 elsewhere"
-                          + ("" if derived else f" ({gains}): {where}"))
+            console.print(f"  roll (R1) measured from the picture, 50 where nothing is clear: {clear:.1f} s with a clear sideways "
+                          "shift" + ("" if derived else f" ({gains}): {where}"))
+            axes_found = [(p.scene.index, initial_axis(p)) for p in result.plans]
+            tilted = [f"{i} {a.tilt:+.0f} deg ({a.source})" for i, a in axes_found if a is not None and not a.reason()]
+            console.print(f"  initial penis axis found in {sum(a is not None for _, a in axes_found)} of {len(result.plans)} "
+                          f"scenes, tilted (roll) in {len(tilted)}" + (": " + ", ".join(tilted) if tilted else ""))
     if result.ai_notice:
         console.print(f"[yellow]{result.ai_notice}[/]")
     if result.flow_device is not None:

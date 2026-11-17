@@ -1,4 +1,8 @@
-"""The roll axis (R1): the sideways shift of the penis against the vulva, written only where it is clear.
+"""The roll axis (R1): each scene's tilt from its initial penis axis, plus the sideways shift of the penis, where clear.
+
+Two things drive it. Per scene the tilt of the penis's initial axis from the picture's vertical sets a held level
+(initial_axis, tilt_level, tilt_track; the section below); inside the stretches of a clear sideways shift (the rest of
+this docstring) the shift is added to that level.
 
 Hand-made multi-axis scripts leave roll at 50 almost everywhere (PLAN 2026-11-16: standard deviation 1.4-8, a few
 small moves), and a whole-picture cue (the flow's curl) was worse than a constant 50. So this is gated hard: the
@@ -21,7 +25,21 @@ stroke is vertical; the axis is turned so its perpendicular points right, downwa
 That sign is not checked against hand-made scripts (they hold too few roll moves with part boxes in view), and the
 whole axis is only as right as the part boxes.
 
-Pure (no video, no AI): everything comes from the boxes the analysis saved. A scene without both parts, a rest scene
+Initial axis and tilt. The axis is the line of the penis in the picture at the start of the scene, as an angle (a line,
+so base and tip do not matter) from the first of these that is usable: the AI's shaft (`ScenePlan.direction`, base to
+tip in the first frame, at least `min_shaft_px` long); the part boxes of the scene's first `init_s` seconds (the stroke
+axis of the penis-to-vulva vector, or when there is no clear stroke the direction of its mean, the penis against the
+vulva); the dominant motion of the action region (`ScenePlan.sign_pattern`: the orientation tensor of the cells'
+vectors, so opposite directions do not cancel; only where the motion is clearly along one line; this one is over the
+whole scene, the analysis keeps no per-time pattern). The tilt is the line's angle from the picture's vertical in
+degrees, positive when its top leans to the right of the picture ("/"), negative for "\\" (-90..90]. The tilt drives roll
+only for a vertical-ish scene: a line more than `max_tilt` from vertical is a horizontal stroke (no roll), and a tilt
+under `min_tilt` is not clear (50). Otherwise the scene's level is 50 + gain per degree of tilt (at most `max_swing`
+points either way), held over the scene, moving to the next scene's level over `tilt_ramp_s` centred on the cut (it goes
+straight from one level to the other, not through 50). Rest and skipped scenes, scenes without a stroke and scenes
+without a usable source are 50. The sign is not checked against a device or hand-made scripts (PLAN 2026-11-17).
+
+Pure (no video, no AI): everything comes from the boxes, the shaft and the pattern the analysis saved. A scene without both parts, a rest scene
 and a scene whose parts were not detected stay at 50: the action region alone has no position track (the analysis
 keeps its integrated stroke signal, not a 2D position), so there is no fallback for it.
 """
@@ -30,6 +48,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -57,6 +76,16 @@ class RollParams:
     ramp_s: float = 1.0  # taper to 50 at both ends of a stretch
     max_swing: int = 30  # most points either side of 50 (hand-made roll moves go 20..80)
     step_ms: int = 250  # one point this often inside a stretch (the offset is slow)
+    # the initial axis and the tilt
+    min_shaft_px: float = 20.0  # the AI's shaft must be this long (pixels of the video; the frame size is not saved)
+    init_s: float = 6.0  # the part boxes of the scene's first this-many seconds give the axis
+    init_min_s: float = 2.0  # ... where both boxes show for at least this long
+    min_offset: float = 0.02  # frame diagonals: the mean penis-to-vulva vector must be this long to give an axis
+    min_consistency: float = 0.8  # ... and point one way (|mean| / mean |v|)
+    min_coherence: float = 0.6  # the flow pattern: (l1 - l2) / (l1 + l2) of its orientation tensor
+    min_tilt: float = 10.0  # degrees: a smaller tilt is not clear
+    max_tilt: float = 45.0  # degrees: a line further from vertical is a horizontal stroke
+    tilt_ramp_s: float = 1.0  # the level moves to the next scene's over this long, centred on the cut
 
 
 DEFAULT_PARAMS = RollParams()
@@ -236,6 +265,131 @@ def scene_stretches(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> list
     return track(np.asarray(times, float), pen - pus, p)
 
 
+SOURCES = ("ai", "boxes", "flow")  # where an initial axis can come from, in the order tried
+
+
+@dataclass(frozen=True)
+class InitialAxis:
+    """A scene's initial penis axis: the line's tilt from the picture's vertical (degrees in (-90, 90], positive when
+    its top leans to the right), where it came from (SOURCES) and how sure that source was (0..1)."""
+
+    tilt: float
+    source: str
+    confidence: float
+
+    def reason(self, p: RollParams = DEFAULT_PARAMS) -> str:
+        """"" when the tilt drives roll, else why not: "horizontal" or "small"."""
+        if abs(self.tilt) > p.max_tilt:
+            return "horizontal"
+        return "small" if abs(self.tilt) < p.min_tilt else ""
+
+
+def tilt_of(vector: Sequence[float]) -> float:
+    """The tilt of the line along `vector` (x right, y down, any length) from the picture's vertical: degrees in
+    (-90, 90], positive when the line's top leans to the right ("/"), 90 for a horizontal line."""
+    dx, dy = float(vector[0]), float(vector[1])
+    if dy > 0 or (dy == 0 and dx < 0):  # point it up
+        dx, dy = -dx, -dy
+    return float(np.degrees(np.arctan2(dx, -dy)))
+
+
+def pattern_axis(pattern: np.ndarray, p: RollParams = DEFAULT_PARAMS) -> tuple[np.ndarray, float] | None:
+    """(unit axis, coherence) of a flow pattern ((rows, cols, 2) cell vectors, zero outside the region): the principal
+    axis of the cells' orientation tensor sum(v v^T), which treats a vector and its opposite as one line, and its
+    coherence (l1 - l2) / (l1 + l2): 1 when every cell moves along one line, 0 when the directions are spread evenly.
+    None when it is below min_coherence or nothing moves."""
+    v = np.asarray(pattern, float).reshape(-1, 2)
+    tensor = v.T @ v
+    if not np.isfinite(tensor).all() or tensor.trace() <= 1e-12:
+        return None
+    values, vectors = np.linalg.eigh(tensor)
+    coherence = float((values[1] - values[0]) / (values[1] + values[0]))
+    return (vectors[:, 1], coherence) if coherence >= p.min_coherence else None
+
+
+def boxes_axis(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> tuple[np.ndarray, float] | None:
+    """(axis, confidence) of the penis-to-vulva vector over the first init_s seconds of a scene's part detection
+    (`ScenePlan.parts_found`), from the samples with both boxes (at least init_min_s of them). The axis is the stroke's
+    (the principal direction of the vector without its linear trend, when it explains at least min_axis_ratio of the
+    variance over a stroke of min_stroke; the confidence is that share); else the direction of the mean vector when
+    it is min_offset long and points one way (min_consistency; the confidence is that consistency); else None."""
+    if not parts:
+        return None
+    times, boxes, size = parts
+    if len(times) < 3 or not boxes:
+        return None
+    t = np.asarray(times, float)
+    pen, pus = centres(boxes, size)
+    vec = pen - pus
+    ok = ~np.isnan(vec).any(axis=1) & (t <= t[0] + p.init_s * 1000.0)
+    fps = 1000.0 / max(float(np.median(np.diff(t))), 1e-6)
+    if ok.sum() < max(3, p.init_min_s * fps):
+        return None
+    v, tt = vec[ok], t[ok]
+    fast = v - np.stack([np.polyval(np.polyfit(tt, v[:, j], 1), tt) for j in (0, 1)], axis=1)
+    centred = fast - fast.mean(axis=0)
+    values, vectors = np.linalg.eigh(centred.T @ centred / len(v))
+    if values[1] > 1e-12:
+        ratio = float(values[1] / values.sum())
+        along = centred @ vectors[:, 1]
+        if ratio >= p.min_axis_ratio and np.percentile(along, 95) - np.percentile(along, 5) >= p.min_stroke:
+            return vectors[:, 1], ratio
+    mean = v.mean(axis=0)
+    length, spread = float(np.hypot(*mean)), float(np.hypot(v[:, 0], v[:, 1]).mean())
+    if length >= p.min_offset and length / max(spread, 1e-9) >= p.min_consistency:
+        return mean, length / spread
+    return None
+
+
+def initial_axis(plan: Any, p: RollParams = DEFAULT_PARAMS) -> InitialAxis | None:
+    """The scene's initial penis axis from the first usable source (see the module docstring); None for a rest or
+    skipped scene, a scene that is not flow or has no stroke (no actions), and when no source is usable. `plan` is a
+    pipeline.ScenePlan (a rendered one: it needs its signal)."""
+    if plan.skip or plan.rest or plan.mode != "flow" or plan.signal is None or not len(plan.signal.actions):
+        return None
+    d = plan.direction
+    if d is not None and np.hypot(*d) >= p.min_shaft_px:
+        return InitialAxis(tilt_of(d), "ai", 1.0)
+    if (found := boxes_axis(plan.parts_found, p)) is not None:
+        return InitialAxis(tilt_of(found[0]), "boxes", float(found[1]))
+    if plan.sign_pattern is not None and (found := pattern_axis(plan.sign_pattern, p)) is not None:
+        return InitialAxis(tilt_of(found[0]), "flow", float(found[1]))
+    return None
+
+
+def tilt_level(axis: InitialAxis | None, gain: float, p: RollParams = DEFAULT_PARAMS) -> float:
+    """The roll level a scene holds from its initial axis: 50 + gain per degree of tilt (at most max_swing points either
+    way) when the tilt is clear and the scene is not horizontal, else 50."""
+    if axis is None or axis.reason(p):
+        return float(NEUTRAL)
+    return NEUTRAL + float(np.clip(gain * axis.tilt, -p.max_swing, p.max_swing))
+
+
+def tilt_track(scenes: Sequence[tuple[float, float, float]], p: RollParams = DEFAULT_PARAMS) -> tuple[np.ndarray, np.ndarray]:
+    """The scene levels (start ms, end ms, level; every scene, those at 50 too) as a polyline: (times, levels). Each
+    level is held over its scene and moves to the next scene's level over tilt_ramp_s centred on the cut by a raised
+    cosine (at most half of either scene, so ramps never overlap). The line goes straight from level to level: two
+    scenes tilted the same way do not dip to 50 between them."""
+    rows = sorted(scenes)
+    if not rows:
+        return np.empty(0), np.empty(0)
+    t, y = [rows[0][0]], [rows[0][2]]
+    for (a0, a1, a), (b0, b1, b) in zip(rows, rows[1:]):
+        cut = b0
+        h = min(p.tilt_ramp_s * 500.0, (a1 - a0) / 2, (b1 - b0) / 2)
+        if a != b and h >= 1:
+            ramp = np.linspace(cut - h, cut + h, 9)
+            t += list(ramp)
+            y += list(a + (b - a) * (0.5 - 0.5 * np.cos(np.pi * (ramp - ramp[0]) / (ramp[-1] - ramp[0]))))
+        else:
+            t += [cut, cut + 1e-3]
+            y += [a, b]
+    t.append(rows[-1][1])
+    y.append(rows[-1][2])
+    t_arr = np.maximum.accumulate(np.asarray(t, float))
+    return t_arr, np.asarray(y, float)
+
+
 def stretch_actions(stretch: Stretch, gain: float, p: RollParams = DEFAULT_PARAMS) -> list[Action]:
     """The stretch as actions: 50 at both ends, the offset in between (50 + gain per stroke length, at most
     max_swing), tapered by a raised cosine over ramp_s from each end, one action per step_ms."""
@@ -252,15 +406,25 @@ def stretch_actions(stretch: Stretch, gain: float, p: RollParams = DEFAULT_PARAM
 
 
 def roll_actions(parts: Sequence[tuple | None], gain: float, start_ms: float, end_ms: float,
-                 p: RollParams = DEFAULT_PARAMS) -> list[Action]:
+                 p: RollParams = DEFAULT_PARAMS, track: tuple[np.ndarray, np.ndarray] | None = None) -> list[Action]:
     """The roll axis over start_ms..end_ms from the scenes' part detections (one entry per non-resting scene; None
-    where it has none): 50, with the clear stretches of every scene written into it. Stretches of different
-    scenes do not overlap (a track never crosses a cut)."""
+    where it has none): the scene levels of `track` (tilt_track: times, levels; 50 without one) with the clear
+    sideways stretches of every scene added to it (what they differ from 50 by). Stretches of different scenes do not
+    overlap (a track never crosses a cut)."""
     stretches = sorted((s for parts_ in parts for s in scene_stretches(parts_, p)), key=lambda s: s.t_ms[0])
     if stretches:
         start_ms, end_ms = min(start_ms, stretches[0].t_ms[0]), max(end_ms, max(s.t_ms[-1] for s in stretches))
-    out = [Action(int(round(start_ms)), NEUTRAL)]
-    for s in stretches:
-        out += stretch_actions(s, gain, p)
-    out.append(Action(int(round(max(end_ms, start_ms))), NEUTRAL))
-    return out
+    end_ms = max(end_ms, start_ms)
+    shift = [stretch_actions(s, gain, p) for s in stretches]
+    grid = {float(start_ms), float(end_ms)}
+    grid.update(float(a.at) for acts in shift for a in acts)
+    if track is not None and len(track[0]):
+        grid.update(float(x) for x in track[0] if start_ms <= x <= end_ms)
+    times = np.array(sorted(grid))
+    level = np.interp(times, *track) if track is not None and len(track[0]) else np.full(len(times), float(NEUTRAL))
+    for acts in shift:  # outside its stretch each adds nothing
+        level = level + np.interp(times, [a.at for a in acts], [a.pos - NEUTRAL for a in acts], left=0.0, right=0.0)
+    out: dict[int, int] = {}  # two points that round to one time: the later one stays
+    for a, v in zip(times, level):
+        out[int(round(a))] = int(round(min(100, max(0, v))))
+    return [Action(a, v) for a, v in out.items()]

@@ -7,6 +7,7 @@ import numpy as np
 from funscript_gen.i18n import column_headers, t
 from funscript_gen.export.funscript import Funscript
 from funscript_gen.pipeline import PipelineResult
+from funscript_gen.roll import initial_axis
 
 
 def _clean(a: np.ndarray) -> list:
@@ -23,7 +24,7 @@ def debug_data(result: PipelineResult) -> dict:
             "direction": p.direction, "skip": p.skip, "rest": p.rest, "note": p.note,
             "alt_roi": p.alt_roi, "decisions": p.decisions, "pick": [p.pick_name, p.pick_roi],
             "sign_margin": p.sign_margin, "asym": p.asym, "audio_sign": p.audio_sign, "part_sign": p.part_sign,
-            "flipped": p.flipped, "asym_flipped": p.asym_flipped, "part_flipped": p.part_flipped,
+            "initial_axis": _axis_data(p), "flipped": p.flipped, "asym_flipped": p.asym_flipped, "part_flipped": p.part_flipped,
             "asym_hint": p.asym_hint, "sign_doubt": p.sign_doubt, "confidence": direction_confidence(p),
             "range_max": p.range_max, "range_min": p.range_min, "parts_found": p.parts_found is not None,
             "range_analysis": p.range_analysis.model_dump(mode="json") if p.range_analysis is not None else None,
@@ -32,6 +33,16 @@ def debug_data(result: PipelineResult) -> dict:
             "smooth": _clean(sig.smooth) if sig else [], "tempo_hz": sig.tempo_hz if sig else None,
         })
     return {"scenes": scenes}
+
+
+def _axis_data(plan) -> dict | None:
+    """The scene's initial penis axis for the debug file: tilt (degrees), source, confidence and why it does not drive
+    roll ("horizontal", "small" or "")."""
+    axis = initial_axis(plan)
+    if axis is None:
+        return None
+    return {"tilt": round(axis.tilt, 1), "source": axis.source, "confidence": round(axis.confidence, 2),
+            "unused": axis.reason()}
 
 
 def possibly_inverted(result: PipelineResult) -> list[int]:
@@ -74,7 +85,8 @@ def unsure_scenes(result: PipelineResult) -> list[int]:
 # Column ids: English and stable (code finds a column by its id); the headers shown come from the language pack
 # (report.col.*), see scene_headers().
 FLIP_COLUMN = "flip (click)"
-SCENE_COLUMNS = ["#", "start (s)", "end (s)", "mode", "axis", "roi", "body parts", "actions", FLIP_COLUMN, "direction", "note"]
+SCENE_COLUMNS = ["#", "start (s)", "end (s)", "mode", "axis", "roi", "body parts", "actions", FLIP_COLUMN, "direction",
+                 "tilt", "note"]
 
 
 def scene_headers() -> list[str]:
@@ -85,6 +97,15 @@ def flip_label(plan) -> str:
     if plan.signal is None or not len(plan.signal.actions):
         return "-"
     return t("report.flipped") if plan.flipped else "⇅"
+
+
+def tilt_text(plan) -> str:
+    """The scene's initial penis axis for the table: the tilt in degrees (positive: the top leans to the right) with
+    its source, and why it does not drive roll when it does not; "-" without one."""
+    axis = initial_axis(plan)
+    if axis is None:
+        return "-"
+    return t(f"report.tilt.{axis.reason() or 'used'}", tilt=format(axis.tilt, "+.0f"), source=t(f"report.tilt_src.{axis.source}"))
 
 
 def scene_rows(result: PipelineResult) -> list[list]:
@@ -100,7 +121,7 @@ def scene_rows(result: PipelineResult) -> list[list]:
         n = len(p.signal.actions) if p.signal else 0
         rows.append([p.scene.index, round(p.scene.start_ms / 1000, 1), round(p.scene.end_ms / 1000, 1),
                      "rest" if p.rest else "skip" if p.skip else p.mode, p.axis, roi, refs, n, flip_label(p),
-                     t(f"report.conf.{c}") if (c := direction_confidence(p)) else "-", note])
+                     t(f"report.conf.{c}") if (c := direction_confidence(p)) else "-", tilt_text(p), note])
     return rows
 
 

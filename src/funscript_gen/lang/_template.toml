@@ -352,12 +352,15 @@ name = ""
 # zh-TW: 同時輸出滾轉軸（roll，R1）
 # en: Also write a roll axis (R1)
 "opt.roll.label" = ""
-# zh-TW: 另存成 <影片名>.roll.funscript。和其他由行程推算的軸不同，這軸看畫面：部位偵測的框顯示陰莖相對於陰部、沿著行程的垂直方向（左右）明顯偏移，而且持續一段時間時才跟著偏移（朝畫面右邊偏為正），其他時間都停在 50，所以多半整支都是 50。需要部位偵測（預設開）；只有陰莖、陰部兩個框都清楚時才會有動作，只有一個框或沒有框的鏡頭不處理。在驗證素材中這種偏移幾乎不曾出現，人工腳本的滾轉也不是這種動作，所以這軸的準確度未驗證，預設關閉。
-# en: Saved as <video>.roll.funscript. Unlike the axes derived from the stroke, this one looks at the picture: it follows the shift only where the part detection's boxes show the penis shifting clearly, and for a while, against the vulva across the stroke's axis (sideways; toward the right of the picture is positive), and stays at 50 everywhere else, so most files are 50 throughout. It needs the part detection (on by default) and both the penis and the vulva box to be clear; scenes with one box or none are left alone. Such shifts almost never occur in the validation clips and the hand-made roll is not that kind of move, so the axis's accuracy is unverified and it is off by default.
+# zh-TW: 另存成 <影片名>.roll.funscript。和其他由行程推算的軸不同，這軸看畫面：每個鏡頭依陰莖在鏡頭開頭的初始軸（AI 標的陰莖軸；沒有就用部位偵測的框；再沒有就用動作區域的主要運動方向）判斷畫面是往左或往右傾斜，整個鏡頭停在對應的位置（頂端往畫面右邊傾為正；傾斜小於 10 度、超過 45 度的水平動作、沒有可用的軸都停在 50）；另外，部位偵測的框顯示陰莖相對於陰部明顯往左右偏移並持續一段時間時，會再疊上這個偏移。傾斜與初始軸的來源可在鏡頭表的「傾斜」欄與預覽的黃線檢查。這軸尚未和人工腳本比對（樣本太少），方向的正負也未驗證，預設關閉。
+# en: Saved as <video>.roll.funscript. Unlike the axes derived from the stroke, this one looks at the picture: each scene is judged tilted left or right from the penis's initial axis at the start of the scene (the AI's shaft; else the part detection's boxes; else the direction of the action region's motion) and holds a matching level over the whole scene (positive: the top leans to the right of the picture; a tilt under 10 degrees, a horizontal stroke (over 45 degrees from vertical) and a scene without a usable axis stay at 50). Where the part detection's boxes also show the penis shifting clearly, and for a while, sideways against the vulva, that shift is added. Check the tilts in the scene table's Tilt column and the yellow line in the preview. The axis has not been compared with hand-made scripts (too few samples) and the sign is unverified, so it is off by default.
 "opt.roll.info" = ""
 # zh-TW: 滾轉軸倍率（偏移一個行程長度動幾點）
 # en: Roll gain (points per stroke length of shift)
 "opt.roll_gain.label" = ""
+# zh-TW: 滾轉軸傾斜倍率（每度傾斜動幾點）
+# en: Roll tilt gain (points per degree of tilt)
+"opt.roll_tilt_gain.label" = ""
 # zh-TW: 多出來的軸與行程的關係
 # en: The extra axes against the stroke
 "opt.axes_follow.label" = ""
@@ -690,8 +693,8 @@ name = ""
 # zh-TW: （<k>[</k><k>]</k>）
 # en: (<k>[</k><k>]</k>)
 "preview.rate_keys" = ""
-# zh-TW: 在影片上畫出這個鏡頭分析動作的區域：實線是目前用的，虛線是混合模式的另一個區域
-# en: Draw the region in which this scene's motion was analysed over the video: solid is the one in use, dashed is the hybrid mode's other region
+# zh-TW: 在影片上畫出這個鏡頭分析動作的區域：實線是目前用的，虛線是混合模式的另一個區域；黃線是陰莖的初始軸（頂端往右傾為正），虛線表示傾斜太小或是水平動作，不用於滾轉軸
+# en: Draw the region in which this scene's motion was analysed over the video: solid is the one in use, dashed is the hybrid mode's other region. The yellow line is the penis's initial axis (positive: its top leans to the right); dashed means the tilt is too small or the stroke is horizontal, so it does not drive the roll axis
 "preview.roi_title" = ""
 # zh-TW: 分析區域（<k>R</k>）
 # en: Analysis region (<k>R</k>)
@@ -768,6 +771,21 @@ name = ""
 # zh-TW: （整個畫面）
 # en:  (whole frame)
 "preview.js.whole_frame" = ""
+# zh-TW: 初始軸傾斜 {tilt}°（{source}）
+# en: initial axis tilt {tilt}° ({source})
+"preview.js.tilt" = ""
+# zh-TW: 初始軸傾斜 {tilt}°（{source}，不滾轉）
+# en: initial axis tilt {tilt}° ({source}, no roll)
+"preview.js.tilt_off" = ""
+# zh-TW: AI
+# en: AI
+"preview.js.tilt_ai" = ""
+# zh-TW: 部位框
+# en: part boxes
+"preview.js.tilt_boxes" = ""
+# zh-TW: 光流
+# en: flow
+"preview.js.tilt_flow" = ""
 # zh-TW: （參考 {n}）
 # en:  (reference {n})
 "preview.js.reference" = ""
@@ -1108,6 +1126,27 @@ name = ""
 # zh-TW: 低（沒有證據）
 # en: Low (no evidence)
 "report.conf.low" = ""
+# zh-TW: 傾斜
+# en: Tilt
+"report.col.tilt" = ""
+# zh-TW: {tilt}°（{source}）
+# en: {tilt}° ({source})
+"report.tilt.used" = ""
+# zh-TW: {tilt}°（{source}，太小，不滾轉）
+# en: {tilt}° ({source}, too small, no roll)
+"report.tilt.small" = ""
+# zh-TW: {tilt}°（{source}，水平動作，不滾轉）
+# en: {tilt}° ({source}, horizontal stroke, no roll)
+"report.tilt.horizontal" = ""
+# zh-TW: AI
+# en: AI
+"report.tilt_src.ai" = ""
+# zh-TW: 部位框
+# en: part boxes
+"report.tilt_src.boxes" = ""
+# zh-TW: 光流
+# en: flow
+"report.tilt_src.flow" = ""
 
 # --- web ---
 # zh-TW: ℹ️ 鏡頭 {scenes} 的高低方向沒有任何證據可判斷（驗證中這類鏡頭約一半是反的），預覽中以底色標示；建議優先檢查，相反的話按「反轉」

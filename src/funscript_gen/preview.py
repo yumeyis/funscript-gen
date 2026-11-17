@@ -362,12 +362,23 @@ function regionsAt(sc, t) {  // [[box 0..1 or null = whole frame, label, in use]
   if (r.box) out.push([r.box, T("preview.js.region_genital"), focus]);
   return out;
 }
+function axisEnds(box, tilt, pw, ph) {  // [x top, y top, x bottom, y bottom] in the picture's pixels: the initial axis through
+  // the box's centre, its top leaning right for a positive tilt (degrees from vertical), 0.8 of the box's longer side long
+  const [x1, y1, x2, y2] = box || [0, 0, 1, 1];
+  const cx = (x1 + x2) / 2 * pw, cy = (y1 + y2) / 2 * ph, half = 0.4 * Math.max((x2 - x1) * pw, (y2 - y1) * ph);
+  const a = tilt * Math.PI / 180, dx = Math.sin(a) * half, dy = Math.cos(a) * half;
+  return [cx + dx, cy - dy, cx - dx, cy + dy];
+}
+function axisText(ax) {  // the scene's initial axis for the info bar
+  return T(ax.used ? "preview.js.tilt" : "preview.js.tilt_off", {tilt: (ax.tilt > 0 ? "+" : "") + ax.tilt.toFixed(0), source: T("preview.js.tilt_" + ax.source)});
+}
 function drawRegions(t) {
   const show = hasRegions && roiOn.checked;
   roiCanvas.style.display = show ? "block" : "none";
-  const shown = show ? regionsAt(sceneAt(t), t) : [];
+  const sc = sceneAt(t), shown = show ? regionsAt(sc, t) : [], ax = show && sc && sc.region ? sc.region.axis : null;
   document.getElementById("iroi").textContent = shown.length
-    ? T("preview.js.colon") + shown.filter(x => x[2]).map(x => x[1] + (x[0] ? "" : T("preview.js.whole_frame"))).join("") : "";
+    ? T("preview.js.colon") + shown.filter(x => x[2]).map(x => x[1] + (x[0] ? "" : T("preview.js.whole_frame"))).join("")
+      + (ax ? " · " + axisText(ax) : "") : "";
   if (!show) return;
   roiCanvas.style.left = video.offsetLeft + "px"; roiCanvas.style.top = video.offsetTop + "px";
   roiCanvas.style.width = video.clientWidth + "px"; roiCanvas.style.height = video.clientHeight + "px";
@@ -390,6 +401,19 @@ function drawRegions(t) {
     const tw = g.measureText(label).width + 8;
     g.fillRect(x + 2, y + 2, tw, 17);
     g.fillStyle = used ? css("--line") : "#fff"; g.fillText(label, x + 6, y + 4);
+  }
+  if (ax) {  // the initial axis, through the region in use (solid: it drives roll; dashed: too small or horizontal)
+    const [tx, ty, bx, by] = axisEnds((shown.find(x => x[2]) || shown[0])[0], ax.tilt, pw, ph);
+    g.lineCap = "round";
+    for (const [width, color] of [[5, "rgba(0,0,0,.55)"], [2.5, ax.used ? "#ffd400" : "rgba(255,255,255,.9)"]]) {
+      g.setLineDash(ax.used || width === 5 ? [] : [6, 4]); g.lineWidth = width; g.strokeStyle = color;
+      g.beginPath(); g.moveTo(ox + bx, oy + by); g.lineTo(ox + tx, oy + ty); g.stroke();
+    }
+    g.setLineDash([]); g.fillStyle = ax.used ? "#ffd400" : "#fff"; g.beginPath(); g.arc(ox + tx, oy + ty, 4, 0, 2 * Math.PI); g.fill();
+    const text = axisText(ax), tw = g.measureText(text).width + 8;
+    const lx = Math.min(Math.max(ox + tx - tw / 2, ox), ox + pw - tw), ly = Math.max(oy + ty - 22, oy);
+    g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(lx, ly, tw, 17);
+    g.fillStyle = ax.used ? "#ffd400" : "#fff"; g.fillText(text, lx + 4, ly + 2);
   }
 }
 const fill = document.getElementById("barfill"), refm = document.getElementById("barref"), val = document.getElementById("barval");
@@ -1189,7 +1213,10 @@ def scene_regions(plans) -> dict[int, dict]:
     """Per scene number (ScenePlan.scene.index), the region its optical flow was measured in, for player_html:
     `box` (x1, y1, x2, y2 in 0..1, None = the whole frame); in the hybrid focus also `alt` (the general region) and
     `dec` ([key frame ms, 1 = the genital region]): each frame uses the region of the nearest key frame. Scenes
-    without flow (skipped, resting, skeleton) have none."""
+    without flow (skipped, resting, skeleton) have none. `axis` is the scene's initial penis axis (roll.initial_axis):
+    `tilt` (degrees, positive: the top leans to the right), `source` and `used` (it drives roll)."""
+    from funscript_gen.roll import initial_axis
+
     out = {}
     for p in plans:
         if p.mode != "flow" or p.skip or p.rest or p.signal is None:
@@ -1201,6 +1228,8 @@ def scene_regions(plans) -> dict[int, dict]:
                                   "dec": [[round(t), int(bool(u))] for t, u in p.decisions]}
         else:
             out[p.scene.index] = {"hybrid": False, "box": box}
+        if (axis := initial_axis(p)) is not None:
+            out[p.scene.index]["axis"] = {"tilt": round(axis.tilt, 1), "source": axis.source, "used": not axis.reason()}
     return out
 
 

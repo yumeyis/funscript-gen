@@ -168,6 +168,9 @@ class PipelineOptions:
     # does not fire there and no hand-made roll could be compared (PLAN 2026-11-17); off, as the other axes.
     roll: bool = False
     roll_gain: float = 20.0  # points of roll per stroke length of sideways shift (at most roll.RollParams.max_swing)
+    # Each scene also holds a roll level from the tilt of its initial penis axis (roll.initial_axis: the AI's shaft,
+    # the part boxes or the motion's direction): points per degree from the picture's vertical, 0: no tilt roll.
+    roll_tilt_gain: float = 1.0
     axes_follow: str = "opposite"  # "opposite" | "same"
     axes_merged: bool = False  # one file with all axes ("axes" key) instead of one file per axis
     scene_threshold: float = 30.0

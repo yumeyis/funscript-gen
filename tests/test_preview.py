@@ -121,6 +121,47 @@ def test_scene_regions_name_the_flow_region_of_each_scene():
     }
 
 
+def test_scene_regions_carry_the_initial_axis_of_the_scene():
+    t = np.arange(0, 3000, 33.0)
+    sig = analyze(t, np.sin(t / 300))
+    sig.actions = [Action(0, 0), Action(1000, 100)]  # a stroke
+    lean = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
+    pattern = np.zeros((4, 4, 2), np.float32)
+    pattern[0, 0], pattern[0, 1] = lean, (-lean[0], -lean[1])
+    flat = np.zeros((4, 4, 2), np.float32)
+    flat[0, 0], flat[0, 1] = (1.0, 0.0), (-1.0, 0.0)
+    tilted = ScenePlan(Scene(0, 0.0, 3000.0), roi=(0.1, 0.2, 0.5, 0.6), signal=sig, sign_pattern=pattern)
+    horizontal = ScenePlan(Scene(1, 3000.0, 6000.0), signal=sig, sign_pattern=flat)
+    shaft = ScenePlan(Scene(2, 6000.0, 9000.0), roi=(0.3, 0.3, 0.6, 0.6), alt_roi=(0.0, 0.0, 1.0, 0.8),
+                      decisions=[(6500.0, True)], signal=sig, direction=(-30.0, -100.0))
+    none = ScenePlan(Scene(3, 9000.0, 12000.0), signal=sig)
+    regions = scene_regions([tilted, horizontal, shaft, none])
+    assert regions[0]["axis"] == {"tilt": 25.0, "source": "flow", "used": True}
+    assert regions[1]["axis"] == {"tilt": 90.0, "source": "flow", "used": False}  # horizontal: shown, not used
+    assert regions[2]["axis"]["source"] == "ai" and regions[2]["axis"]["tilt"] == -16.7 and regions[2]["hybrid"]
+    assert "axis" not in regions[3]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_axis_line_runs_through_the_region_and_leans_with_the_tilt():
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    fn = re.search(r"function axisEnds.*?\n}\n", doc, re.S).group(0)
+    cases = [([0.25, 0.25, 0.75, 0.75], 0), ([0.25, 0.25, 0.75, 0.75], 30), ([0.25, 0.25, 0.75, 0.75], -45), (None, 90)]
+    calls = ",".join(f"axisEnds({json.dumps(b)}, {tilt}, 800, 400)" for b, tilt in cases)
+    out = json.loads(subprocess.run(["node", "-e", f"{fn}console.log(JSON.stringify([{calls}]))"],
+                                    capture_output=True, text=True, check=True).stdout)
+    for (top_x, top_y, bottom_x, bottom_y), centre in zip(out[:3], [(400, 200)] * 3):
+        assert (top_x + bottom_x) / 2 == pytest.approx(centre[0]) and (top_y + bottom_y) / 2 == pytest.approx(centre[1])
+    assert out[0][0] == pytest.approx(400) and out[0][1] < out[0][3]  # upright: the top end is above
+    half = 0.4 * 400  # 0.8 of the longer side of the box (400 x 200 px)
+    assert out[0][3] - out[0][1] == pytest.approx(2 * half)
+    assert out[1][0] > out[1][2] and out[1][1] < out[1][3]  # positive: the top leans right
+    assert out[1][0] - 400 == pytest.approx(half * 0.5) and out[1][3] - out[1][1] == pytest.approx(2 * half * np.cos(np.radians(30)))
+    assert out[2][0] < out[2][2]  # negative: the top leans left
+    assert out[3][1] == pytest.approx(out[3][3]) and out[3][0] > out[3][2]  # horizontal, through the whole frame's centre
+    assert (out[3][0] + out[3][2]) / 2 == pytest.approx(400) and (out[3][1] + out[3][3]) / 2 == pytest.approx(200)
+
+
 def test_player_embeds_the_regions_by_scene_number():
     scenes = [(0.0, 0, False), (2000.0, 1, False)]
     doc = player_html("/media/abc", Funscript([Action(0, 0)]), scene_list=scenes,

@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 側傾軸依每個鏡頭的陰莖初始軸判斷左右傾斜（commit: `Tilt the roll axis by each scene's initial penis axis`）
+- 目的：使用者要求（樣本太少，先不評分多軸）找出每個鏡頭陰莖的初始軸，用它判斷鏡頭有沒有左右傾斜來驅動側傾軸 R1。
+- 修改：`roll.py` 新增初始軸（AI 標的軸 → 部位框 → 光流方向，第一個可用的）、傾斜（與垂直線的夾角，頂端往右為正；< 10 度與水平動作不滾轉）與整個鏡頭的位置（`--roll-tilt-gain`，鏡頭交界漸變），原本的側向偏移疊加其上；鏡頭表「傾斜」欄、除錯 JSON、播放器的黃線與資訊列、CLI 列出有傾斜的鏡頭；`scripts/experiments/roll_tilt.py` 量涵蓋率。
+- 驗證：`uv run pytest` 通過；主軸 47／47 段逐點相同。涵蓋率（Hybrid 設定，487 個鏡頭）：AI 1.0%、部位框 11.7%、光流 73.7%、沒有軸 13.6%，傾斜夠清楚的 101 個鏡頭（21.1% 的時間）；沒有對人工腳本評分，傾斜的正負未驗證，預設仍關閉。
+
 ## 2026-11-17 — 量陰莖的軸（朝向）能否解釋人工多軸腳本的其他軸（commit: `Measure whether the penis axis angle follows the hand-made axes`）
 - 目的：使用者問能不能辨識陰莖的軸，以及它是否解釋人工腳本的其他軸（離線實驗，沒有改 `src/`）。
 - 修改：新增 `scripts/experiments/penis_axis.py`（部位框的滑動視窗行程軸傾角與陰莖框長寬比，對人工 R1／R2／L2／L1／R0 的相關、符號、留一法映射 MAE）；PLAN 記錄方法、數字、保留組與結論，`holdout-log.md` 記保留組的使用。

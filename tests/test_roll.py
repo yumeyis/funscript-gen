@@ -132,7 +132,7 @@ def test_roll_actions_are_fifty_outside_the_stretches_and_span_the_script():
     inside = [a for a in acts if 10_000 < a.at < 30_000]
     assert inside and all(a.at == int(a.at) for a in acts) and [a.at for a in acts] == sorted(a.at for a in acts)
     assert [a.pos for a in roll.roll_actions([None, ([], [], SIZE)], 20.0, 100, 900)] == [50, 50]  # nothing clear
-    assert roll.roll_actions([], 20.0, 0, 0) == [Action(0, 50), Action(0, 50)]
+    assert roll.roll_actions([], 20.0, 0, 0) == [Action(0, 50)]
 
 
 def _plans() -> list[ScenePlan]:
@@ -197,8 +197,241 @@ def test_the_cli_reports_roll_apart_from_the_axes_derived_from_the_stroke(tmp_pa
     result = PipelineResult(_script(), _plans())
     cli._report(result, PipelineOptions(roll=True, pitch=True), tmp_path / "v.funscript", False)
     out = " ".join(capsys.readouterr().out.split())
-    assert "derived from the stroke" in out and "roll (R1) measured from the part boxes: 1" in out  # 10+ s clear
+    assert "derived from the stroke" in out and "roll (R1) measured from the picture" in out and "1" in out  # 10+ s clear
+    assert "initial penis axis found in 0 of 3 scenes, tilted (roll) in 0" in out
     assert (tmp_path / "v.roll.funscript").exists() and (tmp_path / "v.pitch.funscript").exists()
     cli._report(result, PipelineOptions(roll=True), tmp_path / "w.funscript", False)
     out = " ".join(capsys.readouterr().out.split())
     assert "derived from the stroke" not in out and "R1 gain 20" in out
+
+
+# ---------------------------------------------------------------- the initial axis and the tilt
+
+def _stroking(i: int = 0, start: float | None = None, end: float | None = None, **kw) -> ScenePlan:
+    """A flow scene with a stroke (one action pair), the way render() leaves it."""
+    from funscript_gen.signal.process import ProcessedSignal
+
+    start = i * 10_000.0 if start is None else start
+    end = start + 10_000.0 if end is None else end
+    t = np.array([start, end - 1])
+    sig = ProcessedSignal(t, t * 0, t * 0, t * 0, t * 0, np.ones(2, bool), [Action(int(start), 0), Action(int(end) - 1, 100)])
+    return ScenePlan(Scene(i, start, end), signal=sig, **kw)
+
+
+def _pattern(vectors, rows: int = 6, cols: int = 8) -> np.ndarray:
+    """A flow pattern holding `vectors` in its first cells and zero elsewhere."""
+    out = np.zeros((rows, cols, 2), np.float32)
+    for k, v in enumerate(vectors):
+        out[k // cols, k % cols] = v
+    return out
+
+
+def test_the_tilt_is_the_lines_angle_from_vertical_positive_when_the_top_leans_right():
+    assert roll.tilt_of((0, -1)) == pytest.approx(0) and roll.tilt_of((0, 5)) == pytest.approx(0)  # either end of a vertical line
+    assert roll.tilt_of((1, -1)) == pytest.approx(45)  # "/": up and to the right
+    assert roll.tilt_of((-1, 1)) == pytest.approx(45)  # the same line, pointed down
+    assert roll.tilt_of((-1, -1)) == pytest.approx(-45) and roll.tilt_of((1, 1)) == pytest.approx(-45)  # "\\"
+    assert roll.tilt_of((1, 0)) == roll.tilt_of((-1, 0)) == pytest.approx(90)  # horizontal: 90 either way
+    assert roll.tilt_of((np.sin(np.radians(23)), -np.cos(np.radians(23)))) == pytest.approx(23)
+
+
+def test_opposite_vectors_do_not_cancel_in_the_orientation_tensor():
+    up, down = (0.0, -2.0), (0.0, 2.0)
+    axis, coherence = roll.pattern_axis(_pattern([up, down, up, down]))
+    assert coherence == pytest.approx(1.0) and abs(axis[1]) == pytest.approx(1.0)  # one vertical line, not zero motion
+    lean = (np.sin(np.radians(20)), -np.cos(np.radians(20)))
+    axis, coherence = roll.pattern_axis(_pattern([lean, tuple(-c for c in lean), lean]))
+    assert roll.tilt_of(axis) == pytest.approx(20, abs=0.1) and coherence > 0.99
+    # directions spread over the circle: no axis; and an empty pattern too
+    spread = [(np.cos(a), np.sin(a)) for a in np.linspace(0, 2 * np.pi, 12, endpoint=False)]
+    assert roll.pattern_axis(_pattern(spread)) is None and roll.pattern_axis(np.zeros((4, 4, 2))) is None
+    # strong cells decide: a weak crossing motion does not turn the line
+    axis, _ = roll.pattern_axis(_pattern([(0, -3), (0, 3), (0.5, 0.0)]))
+    assert abs(roll.tilt_of(axis)) < 5
+
+
+def test_the_ai_shaft_gives_the_axis_first_and_must_be_long_enough():
+    plan = _stroking(direction=(50.0, -100.0), parts_found=_parts(10), sign_pattern=_pattern([(0, -1), (0, 1)]))
+    axis = roll.initial_axis(plan)
+    assert axis.source == "ai" and axis.tilt == pytest.approx(26.57, abs=0.01) and axis.confidence == 1.0
+    base_to_tip_reversed = roll.initial_axis(_stroking(direction=(-50.0, 100.0)))
+    assert base_to_tip_reversed.tilt == pytest.approx(axis.tilt)  # a line: base and tip do not matter
+    short = _stroking(direction=(3.0, -10.0), sign_pattern=_pattern([(0, -1), (0, 1)]))
+    assert roll.initial_axis(short).source == "flow"  # too short: the next source
+
+
+def test_the_part_boxes_give_the_stroke_axis_of_the_first_seconds():
+    slant = (np.sin(np.radians(30)), -np.cos(np.radians(30)))  # a stroke leaning right at the top
+    plan = _stroking(parts_found=_parts(20, axis=slant), sign_pattern=_pattern([(1, 0), (-1, 0)]))
+    axis = roll.initial_axis(plan)
+    assert axis.source == "boxes" and axis.tilt == pytest.approx(30, abs=1.0) and axis.confidence > 0.9
+    left = roll.initial_axis(_stroking(parts_found=_parts(20, axis=(-slant[0], slant[1]))))
+    assert left.tilt == pytest.approx(-30, abs=1.0)  # leaning left
+    # only the first init_s seconds count: a stroke that turns later does not move the initial axis
+    times, boxes, size = _parts(20, axis=(0.0, 1.0))
+    times2, boxes2, _ = _parts(20, axis=(1.0, 0.0), start_ms=6_000.0)
+    mixed = (times[:60] + times2[:140], boxes[:60] + boxes2[:140], size)
+    assert abs(roll.initial_axis(_stroking(parts_found=mixed)).tilt) < 5
+
+
+def test_without_a_stroke_the_boxes_fall_back_to_the_direction_of_the_mean_vector():
+    # the penis box sits up and to the right of the vulva, still: the line through them leans right at the top
+    times = [i * 100.0 for i in range(60)]
+    box = lambda cx, cy, w, h, name: ((cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), name, 0.9)
+    boxes = [[box(520.0, 200.0, 40, 40, "penis"), box(480.0, 300.0, 40, 40, "pussy")] for _ in times]
+    axis = roll.initial_axis(_stroking(parts_found=(times, boxes, SIZE)))
+    assert axis.source == "boxes" and axis.tilt == pytest.approx(np.degrees(np.arctan2(40, 100)), abs=0.5)
+    assert axis.confidence == pytest.approx(1.0)
+    # boxes on top of each other: no direction
+    on_top = [[box(480.0, 300.0, 40, 40, "penis"), box(481.0, 300.0, 40, 40, "pussy")] for _ in times]
+    assert roll.initial_axis(_stroking(parts_found=(times, on_top, SIZE))) is None
+    # too little time with both boxes
+    sparse = [b if i < 10 else [] for i, b in enumerate(boxes)]
+    assert roll.initial_axis(_stroking(parts_found=(times, sparse, SIZE))) is None
+
+
+def test_the_flow_pattern_is_the_last_source_and_needs_one_clear_line():
+    lean = (np.sin(np.radians(-35)), -np.cos(np.radians(-35)))
+    plan = _stroking(sign_pattern=_pattern([lean, tuple(-c for c in lean)] * 3))
+    axis = roll.initial_axis(plan)
+    assert axis.source == "flow" and axis.tilt == pytest.approx(-35, abs=0.1) and axis.confidence > 0.99
+    assert roll.initial_axis(_stroking(sign_pattern=_pattern([(1, 0), (0, 1), (-1, 0), (0, -1)]))) is None
+    assert roll.initial_axis(_stroking()) is None  # no source at all
+
+
+def test_rest_skipped_and_strokeless_scenes_have_no_axis():
+    pattern = _pattern([(0.0, -1.0), (0.0, 1.0)])
+    assert roll.initial_axis(_stroking(sign_pattern=pattern)) is not None
+    assert roll.initial_axis(_stroking(sign_pattern=pattern, rest=True)) is None
+    assert roll.initial_axis(_stroking(sign_pattern=pattern, skip=True)) is None
+    assert roll.initial_axis(_stroking(sign_pattern=pattern, mode="pose")) is None
+    assert roll.initial_axis(ScenePlan(Scene(0, 0, 10_000), sign_pattern=pattern)) is None  # no signal
+    nothing = _stroking(sign_pattern=pattern)
+    nothing.signal.actions = []
+    assert roll.initial_axis(nothing) is None
+
+
+def test_a_clear_tilt_sets_the_level_and_a_small_or_horizontal_one_does_not():
+    P = roll.DEFAULT_PARAMS
+    axis = lambda tilt: roll.InitialAxis(tilt, "flow", 1.0)  # noqa: E731
+    assert roll.tilt_level(None, 1.0) == 50
+    assert roll.tilt_level(axis(25), 1.0) == 75 and roll.tilt_level(axis(-25), 1.0) == 25  # right: above 50
+    assert roll.tilt_level(axis(25), 0.5) == 62.5 and roll.tilt_level(axis(25), 0.0) == 50
+    assert roll.tilt_level(axis(40), 2.0) == 50 + P.max_swing and roll.tilt_level(axis(-40), 2.0) == 50 - P.max_swing  # capped
+    assert roll.tilt_level(axis(P.min_tilt - 0.1), 1.0) == 50 and roll.tilt_level(axis(P.min_tilt), 1.0) == 50 + P.min_tilt
+    assert roll.tilt_level(axis(P.max_tilt), 1.0) == 50 + P.max_swing and roll.tilt_level(axis(P.max_tilt + 0.1), 1.0) == 50
+    assert roll.tilt_level(axis(P.max_tilt), 0.5) == 50 + 0.5 * P.max_tilt  # the last tilt that still counts
+    assert roll.tilt_level(axis(90), 1.0) == 50  # a horizontal stroke gets no roll
+    assert axis(5).reason() == "small" and axis(80).reason() == "horizontal" and axis(20).reason() == ""
+
+
+def test_the_scene_levels_are_held_and_ramp_straight_across_the_cuts():
+    t, y = roll.tilt_track([(0, 10_000, 70.0), (10_000, 20_000, 70.0), (20_000, 30_000, 30.0), (30_000, 40_000, 50.0)])
+    at = lambda x: float(np.interp(x, t, y))  # noqa: E731
+    assert at(0) == 70 and at(5_000) == 70 and at(10_000) == 70 and at(15_000) == 70  # same tilt either side: no dip
+    assert min(y[(t > 5_000) & (t < 15_000)]) == 70
+    assert at(19_400) == 70 and at(20_600) == 30 and at(20_000) == pytest.approx(50)  # a 1 s cosine centred on the cut
+    assert all(30 <= v <= 70 for v in y) and at(25_000) == 30
+    assert at(30_000) == pytest.approx(40) and at(35_000) == 50 and at(40_000) == 50
+    assert list(t) == sorted(t) and roll.tilt_track([])[0].size == 0
+    # a short scene: the ramps stay inside the scenes' halves
+    t, y = roll.tilt_track([(0, 10_000, 70.0), (10_000, 10_400, 30.0), (10_400, 20_000, 70.0)])
+    assert all(a <= b for a, b in zip(t, t[1:]))
+    assert np.interp(10_200, t, y) == pytest.approx(30, abs=0.01) and np.interp(9_900, t, y) == pytest.approx(70 - 40 * (0.5 - 0.5 * np.cos(np.pi * 0.25)), abs=0.3)  # ramp 9.8-10.2 s
+
+
+def test_derive_axes_holds_each_scenes_tilt_and_leaves_the_stroke_alone():
+    lean = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
+    plans = [_stroking(0, sign_pattern=_pattern([lean, tuple(-c for c in lean)])),  # +25: level 75
+             _stroking(1, sign_pattern=_pattern([(0.0, -1.0), (0.0, 1.0)])),  # vertical: 50
+             _stroking(2, sign_pattern=_pattern([(1.0, 0.0), (-1.0, 0.0)])),  # horizontal: 50
+             _stroking(3, direction=(-60.0, -100.0))]  # AI, leaning left: 31 degrees: level 19
+    script = Funscript([Action(0, 0), Action(20_000, 100), Action(39_999, 0)], metadata={"title": "clip"})
+    before = list(script.actions)
+    on = PipelineOptions(roll=True)
+    acts = derive_axes(script, plans, on)["R1"].actions
+    at = lambda x: float(np.interp(x, [a.at for a in acts], [a.pos for a in acts]))  # noqa: E731
+    assert script.actions == before
+    assert at(1_000) == 75 and at(5_000) == 75 and at(15_000) == 50 and at(25_000) == 50
+    assert at(35_000) == pytest.approx(50 - round(np.degrees(np.arctan2(60, 100))), abs=1) and at(39_000) < 25
+    assert 50 < at(10_100) < 75  # the ramp across the first cut
+    assert [a.at for a in acts] == sorted({a.at for a in acts}) and all(0 <= a.pos <= 100 for a in acts)
+    assert len(acts) < 40  # simplified: the holds are two points each
+    # the tilt gain is a setting: 0 leaves the tilt out, the sideways shift is not touched by it
+    flat = derive_axes(script, plans, PipelineOptions(roll=True, roll_tilt_gain=0.0))["R1"].actions
+    assert flat == [Action(0, 50), Action(39_999, 50)]
+    half = derive_axes(script, plans, PipelineOptions(roll=True, roll_tilt_gain=0.5))["R1"].actions
+    assert max(a.pos for a in half) == round(50 + 0.5 * 25)
+
+
+def test_the_sideways_shift_is_added_to_the_scenes_tilt():
+    lean = (np.sin(np.radians(20)), -np.cos(np.radians(20)))
+    tilted = _stroking(0, 0.0, 40_000.0, sign_pattern=_pattern([lean, tuple(-c for c in lean)]))  # level 70 throughout
+    plain = derive_axes(_script(), [tilted], PipelineOptions(roll=True))["R1"].actions
+    assert {a.pos for a in plain} == {70}
+    both = _stroking(1, 0.0, 40_000.0, sign_pattern=_pattern([lean, tuple(-c for c in lean)]),
+                     parts_found=_parts(40, _sideways, axis=(0.0, 1.0)))
+    # the boxes' axis wins as the source (vertical: no tilt), so use the shaft to keep the tilt and the boxes for the shift
+    both.direction = (lean[0] * 100, lean[1] * 100)
+    acts = derive_axes(_script(), [both], PipelineOptions(roll=True))["R1"].actions
+    assert acts[0].pos == 70 and max(a.pos for a in acts) > 75  # 70 plus the shift to the right
+    assert all(a.pos <= 100 for a in acts)
+
+
+def test_roll_actions_without_a_track_are_the_same_as_before():
+    parts = [None, _parts(20, _sideways, start_ms=10_000.0)]
+    flat = np.array([0.0, 40_000.0]), np.array([50.0, 50.0])
+    assert roll.roll_actions(parts, 20.0, 0, 40_000) == roll.roll_actions(parts, 20.0, 0, 40_000, track=flat)
+
+
+def test_the_tilt_option_is_wired_to_the_settings_and_the_ui():
+    assert defaults()["roll_tilt_gain"] == 1.0 and BY_NAME["roll_tilt_gain"].stage == "render"
+    opts = build(resolve({"roll": True, "roll_tilt_gain": 0.5}))
+    assert opts.roll_tilt_gain == 0.5 and values_of(opts)["roll_tilt_gain"] == 0.5
+    assert build(resolve({"roll_tilt_gain": 0})).roll_tilt_gain == 0
+    with pytest.raises(OptionError):
+        build(resolve({"roll_tilt_gain": 6}))
+    assert "roll_tilt_gain" in {o.name for o in UI_OPTIONS}
+    assert enabled(PipelineOptions(roll=True, roll_tilt_gain=0.5)) == [("R1", 20.0)]  # the shift's gain stays its own
+
+
+def test_the_scene_table_and_the_debug_file_tell_the_tilt_and_its_source():
+    import json
+
+    from funscript_gen.pipeline import PipelineResult
+    from funscript_gen.report import SCENE_COLUMNS, debug_data, scene_headers, scene_rows, tilt_text
+
+    lean = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
+    plans = [_stroking(0, sign_pattern=_pattern([lean, tuple(-c for c in lean)])),
+             _stroking(1, direction=(-5.0, -100.0)),  # 3 degrees: too small
+             _stroking(2, sign_pattern=_pattern([(1.0, 0.0), (-1.0, 0.0)])),  # horizontal
+             _stroking(3),
+             ScenePlan(Scene(4, 40_000, 50_000), rest=True)]
+    result = PipelineResult(_script(), plans)
+    col = SCENE_COLUMNS.index("tilt")
+    assert [r[col] for r in scene_rows(result)] == ["+25°（光流）", "-3°（AI，太小，不滾轉）", "+90°（光流，水平動作，不滾轉）", "-", "-"]
+    assert len(scene_headers()) == len(SCENE_COLUMNS) and scene_headers()[col] == "傾斜"
+    assert tilt_text(plans[0]) == "+25°（光流）"
+    from funscript_gen import i18n
+
+    i18n.set_language("en")
+    try:
+        assert tilt_text(plans[1]) == "-3° (AI, too small, no roll)" and scene_headers()[col] == "Tilt"
+    finally:
+        i18n.set_language("zh-TW")
+    scenes = debug_data(result)["scenes"]
+    assert scenes[0]["initial_axis"]["source"] == "flow" and scenes[0]["initial_axis"]["unused"] == ""
+    assert scenes[1]["initial_axis"]["unused"] == "small" and scenes[2]["initial_axis"]["unused"] == "horizontal"
+    assert scenes[3]["initial_axis"] is None and scenes[4]["initial_axis"] is None
+    json.dumps(scenes)
+
+
+def test_the_cli_lists_the_tilted_scenes(tmp_path, capsys):
+    from funscript_gen import cli
+    from funscript_gen.pipeline import PipelineResult
+
+    lean = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
+    plans = [_stroking(0, sign_pattern=_pattern([lean, tuple(-c for c in lean)])), _stroking(1, direction=(-5.0, -100.0))]
+    cli._report(PipelineResult(_script(), plans), PipelineOptions(roll=True), tmp_path / "v.funscript", False)
+    out = " ".join(capsys.readouterr().out.split())
+    assert "initial penis axis found in 2 of 2 scenes, tilted (roll) in 1: 0 +25 deg (flow)" in out
