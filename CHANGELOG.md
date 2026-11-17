@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 量陰莖的軸（朝向）能否解釋人工多軸腳本的其他軸（commit: `Measure whether the penis axis angle follows the hand-made axes`）
+- 目的：使用者問能不能辨識陰莖的軸，以及它是否解釋人工腳本的其他軸（離線實驗，沒有改 `src/`）。
+- 修改：新增 `scripts/experiments/penis_axis.py`（部位框的滑動視窗行程軸傾角與陰莖框長寬比，對人工 R1／R2／L2／L1／R0 的相關、符號、留一法映射 MAE）；PLAN 記錄方法、數字、保留組與結論，`holdout-log.md` 記保留組的使用。
+- 驗證：`uv run pytest` 通過。傾角可辨識（與長寬比 r −0.76）但只涵蓋 13.7% 的時間、段內只變 5–8°；被涵蓋處的人工 R1／L2／R0 幾乎都是 50，相關在機率之內，MAE 不比固定 50 好（R2 18.20 對 18.36）；保留組 C03、M04 同樣沒有。不建議接著試 SAM2 遮罩。
+
 ## 2026-11-17 — 側傾軸（R1），只在部位框清楚顯示側向偏移時生成（commit: `Add a gated roll axis from sideways shifts of the penis`）
 - 目的：使用者要求辨識側傾：陰莖或作動區域在鏡頭中的位置相對於行程軸垂直偏移、可以明確辨識時才生成，其他地方 50。
 - 修改：新增 `roll.py`（部位框的陰莖相對陰部向量 → 行程軸 → 垂直偏移，嚴格的閘門與漸變）、`--roll`／`--roll-gain`（預設關，CLI 與 Web UI 由 `OPTIONS` 自動同步，沿用分開檔與合併檔流程）、`scripts/experiments/roll_cue.py`、`tests/test_roll.py`；作動區域沒有二維位置，所以沒有後備。
