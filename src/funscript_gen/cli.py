@@ -132,7 +132,16 @@ def _report(result: PipelineResult, opts, output: Path, debug: bool) -> None:
     if axes:
         gains = ", ".join(f"{axis} {'swing' if axis == 'R0' else 'gain'} {gain:g}" for axis, gain in enabled(opts))
         where = "in the same file" if opts.axes_merged else ", ".join(str(p) for p in written[1:])
-        console.print(f"  axes derived from the stroke, not measured from the picture ({opts.axes_follow}, {gains}): {where}")
+        derived = [axis for axis in axes if axis != "R1"]
+        if derived:
+            console.print(f"  axes derived from the stroke, not measured from the picture ({opts.axes_follow}, {gains}): {where}")
+        if "R1" in axes:
+            from funscript_gen.roll import scene_stretches
+
+            clear = sum((s.t_ms[-1] - s.t_ms[0]) / 1000 for p in result.plans if not (p.skip or p.rest)
+                        for s in scene_stretches(p.parts_found))
+            console.print(f"  roll (R1) measured from the part boxes: {clear:.1f} s with a clear sideways shift, 50 elsewhere"
+                          + ("" if derived else f" ({gains}): {where}"))
     if result.ai_notice:
         console.print(f"[yellow]{result.ai_notice}[/]")
     if result.flow_device is not None:

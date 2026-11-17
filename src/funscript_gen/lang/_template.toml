@@ -322,8 +322,8 @@ name = ""
 # zh-TW: 同時輸出俯仰軸（pitch，R2）
 # en: Also write a pitch axis (R2)
 "opt.pitch.label" = ""
-# zh-TW: 由主軸（行程）推算：位置 = 50 − 倍率 × 行程，另存成 <影片名>.pitch.funscript。不是從畫面量出來的；擺動（sway）、側傾（roll）不會產生。人工的多軸腳本多半把這兩軸做成行程的縮小複本，但倍率、中心與方向每位作者、每一段都不同，所以這只是常見的做法，不是準確度的提升。軸的方向只和行程的方向一樣可靠。
-# en: Derived from the main axis (the stroke): position = 50 − gain × stroke, saved as <video>.pitch.funscript. It is not measured from the picture; sway and roll are not generated. Hand-made multi-axis scripts mostly make these two axes a smaller copy of the stroke, but the gain, centre and direction differ by author and by section, so this is a common way of doing it, not a gain in accuracy. The axis is only as right as the stroke's direction.
+# zh-TW: 由主軸（行程）推算：位置 = 50 − 倍率 × 行程，另存成 <影片名>.pitch.funscript。不是從畫面量出來的；擺動（sway）不會產生。人工的多軸腳本多半把這兩軸做成行程的縮小複本，但倍率、中心與方向每位作者、每一段都不同，所以這只是常見的做法，不是準確度的提升。軸的方向只和行程的方向一樣可靠。
+# en: Derived from the main axis (the stroke): position = 50 − gain × stroke, saved as <video>.pitch.funscript. It is not measured from the picture; sway is not generated. Hand-made multi-axis scripts mostly make these two axes a smaller copy of the stroke, but the gain, centre and direction differ by author and by section, so this is a common way of doing it, not a gain in accuracy. The axis is only as right as the stroke's direction.
 "opt.pitch.info" = ""
 # zh-TW: 俯仰軸倍率（越大動得越多）
 # en: Pitch gain (higher moves more)
@@ -349,6 +349,15 @@ name = ""
 # zh-TW: 多小的行程才扭轉（100＝每一下都扭轉）
 # en: How small a stroke must be to twist (100 = every stroke)
 "opt.twist_shallow.label" = ""
+# zh-TW: 同時輸出滾轉軸（roll，R1）
+# en: Also write a roll axis (R1)
+"opt.roll.label" = ""
+# zh-TW: 另存成 <影片名>.roll.funscript。和其他由行程推算的軸不同，這軸看畫面：部位偵測的框顯示陰莖相對於陰部、沿著行程的垂直方向（左右）明顯偏移，而且持續一段時間時才跟著偏移（朝畫面右邊偏為正），其他時間都停在 50，所以多半整支都是 50。需要部位偵測（預設開）；只有陰莖、陰部兩個框都清楚時才會有動作，只有一個框或沒有框的鏡頭不處理。在驗證素材中這種偏移幾乎不曾出現，人工腳本的滾轉也不是這種動作，所以這軸的準確度未驗證，預設關閉。
+# en: Saved as <video>.roll.funscript. Unlike the axes derived from the stroke, this one looks at the picture: it follows the shift only where the part detection's boxes show the penis shifting clearly, and for a while, against the vulva across the stroke's axis (sideways; toward the right of the picture is positive), and stays at 50 everywhere else, so most files are 50 throughout. It needs the part detection (on by default) and both the penis and the vulva box to be clear; scenes with one box or none are left alone. Such shifts almost never occur in the validation clips and the hand-made roll is not that kind of move, so the axis's accuracy is unverified and it is off by default.
+"opt.roll.info" = ""
+# zh-TW: 滾轉軸倍率（偏移一個行程長度動幾點）
+# en: Roll gain (points per stroke length of shift)
+"opt.roll_gain.label" = ""
 # zh-TW: 多出來的軸與行程的關係
 # en: The extra axes against the stroke
 "opt.axes_follow.label" = ""

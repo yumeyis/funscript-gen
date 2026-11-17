@@ -1,10 +1,12 @@
-"""The other axes of a multi-axis script, derived from the stroke (pitch R2, surge L1 and twist R0).
+"""The other axes of a multi-axis script: pitch R2, surge L1 and twist R0 derived from the stroke, roll R1 from the picture.
 
 Hand-made multi-axis scripts mostly hold pitch and surge as scaled copies of the stroke, most often opposite to it
 (the stroke goes up, the axis down), around the middle of the range; they twist only in bursts, over runs of shallow
-strokes, one twist back and forth per stroke. This module makes those shapes; it does not measure anything from the
-picture (PLAN 2026-11-16 / 11-17: no picture cue followed an axis better than the stroke itself), so sway and roll are
-not generated, and the axes are only as right as the stroke's direction and size.
+strokes, one twist back and forth per stroke. This module makes those shapes; it does not measure them from the
+picture (PLAN 2026-11-16 / 11-17: no picture cue followed an axis better than the stroke itself), so sway is not
+generated, and these axes are only as right as the stroke's direction and size. Roll is the exception (roll.py): it
+is measured, from the part boxes the analysis saved, and written only where a sideways shift of the penis against the
+vulva is clear; everywhere else it is 50 (PLAN 2026-11-17: the dev clips never show such a shift).
 
 Pure (no video, no AI): derive_axes() takes the finished script, so hand edits and flips carry over to the axes. The
 axes are written simplified (simplify): a run of actions at the same position keeps its two ends, which plays the same
@@ -16,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from funscript_gen import multiaxis
+from funscript_gen import multiaxis, roll
 from funscript_gen.export.funscript import Action, Funscript
 from funscript_gen.pipeline import PipelineOptions, ScenePlan
 
@@ -26,7 +28,8 @@ FOLLOWS = ("opposite", "same")
 MAX_HALF_MS = 1000  # twist: a longer move between two turning points is not a stroke (a pause, a slow drift)
 TWIST_MIN_RUN = 4  # twist: shallow half-strokes in a row (two strokes) before the twist starts
 # axis id -> the PipelineOptions switch and gain (twist: swing) that make it
-AXIS_OPTIONS = {"L1": ("surge", "surge_gain"), "R0": ("twist", "twist_amount"), "R2": ("pitch", "pitch_gain")}
+AXIS_OPTIONS = {"L1": ("surge", "surge_gain"), "R0": ("twist", "twist_amount"), "R1": ("roll", "roll_gain"),
+                "R2": ("pitch", "pitch_gain")}
 
 
 def coupled(actions: list[Action], gain: float, follow: str, lo: int, hi: int,
@@ -154,13 +157,18 @@ def follow_table(opts: PipelineOptions) -> dict[str, tuple[float, str]]:
 
 
 def derive_axes(script: Funscript, plans: list[ScenePlan], opts: PipelineOptions) -> dict[str, Funscript]:
-    """The axes that are on, by id (surge, twist, pitch), each with the main script's header and simplified (a hold is
-    two points); empty when none is."""
+    """The axes that are on, by id (surge, twist, roll, pitch), each with the main script's header and simplified (a
+    hold is two points); empty when none is. Roll comes from the plans' part boxes (those of the scenes that are not
+    resting), the others from the script."""
     lo, hi = opts.signal.pos_low, opts.signal.pos_high
     spans = rest_spans(plans)
     out = {}
     for axis, gain in enabled(opts):
-        if axis == "R0":
+        if axis == "R1":
+            actions = roll.roll_actions([p.parts_found for p in plans if not (p.skip or p.rest)], gain,
+                                        script.actions[0].at if script.actions else 0,
+                                        script.actions[-1].at if script.actions else 0)
+        elif axis == "R0":
             actions = twist(script.actions, gain, opts.twist_shallow, TWIST_MIN_RUN, lo, hi, spans, opts.axes_follow)
         else:
             actions = coupled(script.actions, gain, opts.axes_follow, lo, hi, spans)

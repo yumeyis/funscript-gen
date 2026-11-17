@@ -162,6 +162,12 @@ class PipelineOptions:
     twist: bool = False
     twist_amount: int = 25  # twist swing either side of 50 (hand-made bursts: 20..80, 30..70)
     twist_shallow: int = 30  # twist on half-strokes moving at most this (0..100 of the output range); 100: every stroke
+    # Roll (R1) is the one axis measured from the picture, and only where it is clear (roll.py): the penis shifting
+    # sideways against the vulva in the part boxes of the analysis, across the stroke's axis; 50 elsewhere. In the dev
+    # clips (9724 s, 870 s with boxes and a stroke axis) the sideways shift never passed 0.58 stroke lengths, so it
+    # does not fire there and no hand-made roll could be compared (PLAN 2026-11-17); off, as the other axes.
+    roll: bool = False
+    roll_gain: float = 20.0  # points of roll per stroke length of sideways shift (at most roll.RollParams.max_swing)
     axes_follow: str = "opposite"  # "opposite" | "same"
     axes_merged: bool = False  # one file with all axes ("axes" key) instead of one file per axis
     scene_threshold: float = 30.0

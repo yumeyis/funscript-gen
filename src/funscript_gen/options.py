@@ -230,7 +230,7 @@ OPTIONS: tuple[Opt, ...] = (
         ui=True),
     Opt("pitch", "bool", False, ("pitch",), group="output",
         help="Also write a pitch axis (R2, <output>.pitch.funscript) derived from the stroke: 50 - gain * stroke. "
-             "Not measured from the picture; sway and roll are not generated",
+             "Not measured from the picture; sway is not generated",
         ui=True),
     Opt("pitch_gain", "float", 0.5, ("pitch_gain",), valid=(0, 1, True, False), group="output", row="pitch",
         show_if="pitch", slider=(0.1, 1, 0.05), help="--pitch: how far the axis moves per unit of the stroke (0..1)",
@@ -252,6 +252,14 @@ OPTIONS: tuple[Opt, ...] = (
         show_if="twist", slider=(5, 100, 5),
         help="--twist: twist where at least two strokes in a row (four moves) move at most this much (0..100 of the "
              "output range); 100 twists on every stroke",
+        ui=True),
+    Opt("roll", "bool", False, ("roll",), group="output",
+        help="Also write a roll axis (R1, <output>.roll.funscript): where the part boxes show the penis shifting "
+             "sideways against the vulva (across the stroke's axis) clearly and for a while it follows the shift, "
+             "50 elsewhere (usually everywhere). Needs the part check's detection (--part-sign)",
+        ui=True),
+    Opt("roll_gain", "float", 20.0, ("roll_gain",), valid=(0, 50, True, False), group="output", row="roll",
+        show_if="roll", slider=(5, 50, 1), help="--roll: points of roll per stroke length of sideways shift",
         ui=True),
     Opt("axes_follow", "choice", "opposite", ("axes_follow",), group="output", control="segmented",
         values=("opposite", "same"),

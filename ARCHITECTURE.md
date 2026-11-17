@@ -180,12 +180,12 @@ flowchart TB
 
     FIN["<b>整支輸出</b><br/>手動反轉（--flip-scenes、--invert、Web UI 的「反轉」）<br/>鏡頭切換處接不上節奏時複製一次前一個行程（--bridge，預設開）<br/>沒有人的鏡頭停在最高點 → 行程範圍截斷<br/>→ 限速（--max-speed 500）→ 停頓保持（--hold，預設關）"]:::cpu
 
-    AXES["<b>由行程推算的其他軸</b>（--pitch／--surge／--twist，預設關）<br/>俯仰 R2、前後 L1：50 − 倍率 × 行程（--axes-follow same 時為同向）<br/>扭轉 R0：連續 ≥ 4 個不超過 --twist-shallow 的半行程，每個轉折點 50 ± --twist-amount（低點 +、高點 −），其他 50<br/>沒有人的鏡頭為 50；只讀完成的腳本，所以手動編輯與反轉會帶過去<br/>寫成 &lt;名稱&gt;.pitch.funscript 等，或 --axes-merged 寫進同一個檔案；Web UI 同時提供兩種（合併檔放 merged/ 資料夾、檔名與主檔相同）"]:::cpuOpt
+    AXES["<b>其他軸</b>（--pitch／--surge／--twist／--roll，預設關）<br/>俯仰 R2、前後 L1：50 − 倍率 × 行程（--axes-follow same 時為同向）<br/>扭轉 R0：連續 ≥ 4 個不超過 --twist-shallow 的半行程，每個轉折點 50 ± --twist-amount（低點 +、高點 −），其他 50<br/>側傾 R1：讀部位框（陰莖相對陰部），兩個框都清楚、有行程軸、沿行程垂直方向偏移夠大夠久的段落才動（開頭結尾漸變），其他 50<br/>沒有人的鏡頭為 50；其他軸只讀完成的腳本，所以手動編輯與反轉會帶過去<br/>寫成 &lt;名稱&gt;.pitch.funscript 等，或 --axes-merged 寫進同一個檔案；Web UI 同時提供兩種（合併檔放 merged/ 資料夾、檔名與主檔相同）"]:::cpuOpt
     OUT[/".funscript<br/>metadata 記錄版本、程式碼雜湊、AI 模型與全部設定"/]:::data
     DBG[/"--debug：.debug.json、.debug.png<br/>Web UI：訊號圖、鏡頭表、預覽播放器"/]:::data
 
     VA --> RG --> SIGBOX --> PICK --> DIRBOX --> POSBOX --> FIN --> OUT
-    FIN -.-> AXES -.-> AXOUT[/".pitch.funscript、.surge.funscript、.twist.funscript<br/>（或同一個檔案的 axes）"/]:::data
+    FIN -.-> AXES -.-> AXOUT[/".pitch.funscript、.surge.funscript、.twist.funscript、.roll.funscript<br/>（或同一個檔案的 axes）"/]:::data
     FIN --> DBG
     DBG -.->|"Web UI 按「反轉」只重跑這一步"| FIN
 
@@ -217,6 +217,6 @@ flowchart TB
 | 聲音起點 | PyAV、scipy | CPU | 一律計算；`--asym-audio`（開）決定是否使用 | `signal/audio.py` |
 | 訊號處理、方向、位置 | numpy、scipy | CPU | 各步驟見第 3 節 | `signal/process.py`、`pipeline.render` |
 | funscript 輸出 | — | CPU | — | `export/funscript.py` |
-| 其他軸（俯仰、前後、扭轉） | numpy（由完成的行程推算，不看畫面） | CPU | `--pitch`、`--surge`、`--twist`（關）；`--axes-follow`、`--axes-merged`（Web UI 不用，兩種都寫） | `axes.py` |
+| 其他軸（俯仰、前後、扭轉；側傾） | numpy（俯仰、前後、扭轉由完成的行程推算；側傾由分析存下的部位框推算，不重新看影片） | CPU | `--pitch`、`--surge`、`--twist`、`--roll`（關）；`--axes-follow`、`--axes-merged`（Web UI 不用，兩種都寫） | `axes.py`、`roll.py` |
 
 本機的 GPU 用在光流、部位框與骨架三個步驟（`devices.py`）。「運算裝置」設定（Web UI 在「設定」分頁）有整體的 `--compute` 與每個步驟的 `--flow-compute`、`--part-compute`、`--pose-compute`，選項都是 Auto／GPU／CPU、預設 Auto：步驟選 Auto 時依照整體，整體的 Auto 有可用的 GPU 就用、沒有就用 CPU；選 GPU 但找不到可用的 GPU 時，在解碼之前停止並提示原因。光流的 GPU 是 OpenCV 內建的 OpenCL（只需要顯示卡驅動程式）；部位框在 Windows 上預設安裝 DirectML 版的 onnxruntime（任何 DirectX 12 顯示卡），Linux 要另外裝 GPU 版；骨架要另外裝 GPU 版的 PyTorch（Windows 免安裝版不含骨架模式）。解碼、鏡頭切分、聲音與 render 留在 CPU：硬體解碼（NVDEC、D3D11VA）的畫面和 CPU 相同，但小段解碼時比 CPU 慢。AI 一律送到 `.env` 設定的 AI 主機（vLLM 或 Ollama，`config.make_provider` 依 `VLLM_BACKEND` 選 `ai/openai_compat.py` 或 `ai/ollama.py`）。換成 GPU 版的方法見 README 的「安裝」。
