@@ -180,7 +180,7 @@ flowchart TB
 
     FIN["<b>整支輸出</b><br/>手動反轉（--flip-scenes、--invert、Web UI 的「反轉」）<br/>鏡頭切換處接不上節奏時複製一次前一個行程（--bridge，預設開）<br/>沒有人的鏡頭停在最高點 → 行程範圍截斷<br/>→ 限速（--max-speed 500）→ 停頓保持（--hold，預設關）"]:::cpu
 
-    AXES["<b>由行程推算的其他軸</b>（--pitch／--surge，預設關）<br/>俯仰 R2、前後 L1：50 − 倍率 × 行程（--axes-follow same 時為同向）<br/>沒有人的鏡頭為 50；只讀完成的腳本，所以手動編輯與反轉會帶過去<br/>寫成 &lt;名稱&gt;.pitch.funscript 等，或 --axes-merged 寫進同一個檔案；Web UI 同時提供兩種（含 &lt;名稱&gt;_merged.funscript）"]:::cpuOpt
+    AXES["<b>由行程推算的其他軸</b>（--pitch／--surge，預設關）<br/>俯仰 R2、前後 L1：50 − 倍率 × 行程（--axes-follow same 時為同向）<br/>沒有人的鏡頭為 50；只讀完成的腳本，所以手動編輯與反轉會帶過去<br/>寫成 &lt;名稱&gt;.pitch.funscript 等，或 --axes-merged 寫進同一個檔案；Web UI 同時提供兩種（合併檔放 merged/ 資料夾、檔名與主檔相同）"]:::cpuOpt
     OUT[/".funscript<br/>metadata 記錄版本、程式碼雜湊、AI 模型與全部設定"/]:::data
     DBG[/"--debug：.debug.json、.debug.png<br/>Web UI：訊號圖、鏡頭表、預覽播放器"/]:::data
 

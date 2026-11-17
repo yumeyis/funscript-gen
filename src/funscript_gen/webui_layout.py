@@ -214,6 +214,7 @@ def build() -> gr.Blocks:
                             save_btn = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0)
                             flip_msg = ui(gr.Markdown, value=L("web.gen.flip_help"))
                         output_file = ui(gr.File, label=L("web.output_funscript"), file_count="multiple")
+                        merged_file = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
                         summary = gr.Markdown()
                         plot = ui(gr.Plot, label=L("web.gen.plot"))
                         scenes = ui(gr.Dataframe,
@@ -242,6 +243,7 @@ def build() -> gr.Blocks:
                     batch_local = gr.State("")
                 batch_table = ui(gr.Dataframe, headers=Late(batch_columns), label=L("web.batch.result"), interactive=False, wrap=True)
                 batch_files = ui(gr.File, label=L("web.output_funscript"), file_count="multiple")
+                batch_merged = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
                 with gr.Row(equal_height=True):
                     batch_pick = ui(gr.Dropdown, [], label=L("web.batch.done_videos"), scale=4,
                                              info=L("web.batch.done_info"))
@@ -481,7 +483,7 @@ def build() -> gr.Blocks:
         run_btn.click(
             run,
             inputs=[video, video_local, reference, job, *form.values()],
-            outputs=[output_file, summary, plot, scenes, player, job, flip_msg],
+            outputs=[output_file, summary, plot, scenes, player, merged_file, job, flip_msg],
         ).then(refresh_outputs, outputs=out_listing)
         cancel_btn.click(cancel_run, outputs=run_msg, queue=False)
         batch_btn.click(remember, inputs=list(form.values()), queue=False)
@@ -489,11 +491,11 @@ def build() -> gr.Blocks:
         batch_btn.click(
             run_batch_ui,
             inputs=[batch_videos, batch_local, *form.values()],
-            outputs=[batch_table, batch_files, batch_msg, batch_jobs, batch_pick],
+            outputs=[batch_table, batch_files, batch_merged, batch_msg, batch_jobs, batch_pick],
         ).then(refresh_outputs, outputs=out_listing)
         batch_cancel.click(cancel_run, outputs=batch_msg, queue=False)
         batch_open.click(open_batch_job, inputs=[batch_jobs, batch_pick],
-                         outputs=[output_file, summary, plot, scenes, player, job, flip_msg, video, video_local, tabs])
+                         outputs=[output_file, summary, plot, scenes, player, merged_file, job, flip_msg, video, video_local, tabs])
         if LOCAL_FILES:
             drops = [video_local, reference, batch_local, pv_video, pv_script, pv_ref, pv_axes, tool_in, tool_out, pv_msg]
             context = [batch_local, pv_auto, tool_auto]
@@ -514,7 +516,7 @@ def build() -> gr.Blocks:
             video.upload(lambda: "", outputs=video_local, queue=False)
         out_open.click(open_output_dir, outputs=out_msg)
         out_beside.input(save_beside, inputs=out_beside, outputs=set_out_msg, queue=False)
-        flipped = [output_file, summary, plot, scenes, player, flip_msg]
+        flipped = [output_file, summary, plot, scenes, player, merged_file, flip_msg]
         scenes.select(flip_from_table, inputs=[job, cur_t, cur_play, cur_edits], outputs=flipped,
                       js=_PLAYER_TIME_JS.format(id="gen-player"))
         flip_btn.click(flip_at_time, inputs=[job, cur_t, cur_play, cur_edits], outputs=flipped,

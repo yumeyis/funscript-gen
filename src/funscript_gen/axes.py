@@ -18,6 +18,7 @@ from funscript_gen.export.funscript import Action, Funscript
 from funscript_gen.pipeline import PipelineOptions, ScenePlan
 
 NEUTRAL = 50
+MERGED_DIR = "merged"  # the folder of the file with all axes (web UI downloads)
 FOLLOWS = ("opposite", "same")
 # axis id -> the PipelineOptions switch and gain that make it
 AXIS_OPTIONS = {"L1": ("surge", "surge_gain"), "R2": ("pitch", "pitch_gain")}
@@ -101,15 +102,16 @@ def save_script(script: Funscript, axes: dict[str, Funscript], path: str | Path,
 
 
 def merged_path(path: str | Path) -> Path:
-    """`video.funscript` -> `video_merged.funscript` (multiaxis reads a `_merged` name as the script `video`)."""
+    """`dir/video.funscript` -> `dir/merged/video.funscript`: the file with all axes keeps the main file's name (so it
+    downloads under it), in a folder of its own."""
     path = Path(path)
-    return path.with_name(f"{path.stem}{multiaxis.MERGED_TAIL}{path.suffix}")
+    return path.parent / MERGED_DIR / path.name
 
 
 def save_both(script: Funscript, axes: dict[str, Funscript], path: str | Path, skip: Sequence[Path] = ()) -> list[Path]:
-    """The web UI's download set: the main script, one file per axis and the merged file with all of them
-    (`video_merged.funscript`), so each can be downloaded. Without axes only the main script. Files in `skip` are not
-    written (and not returned). Returns every path written, the main one first."""
+    """The web UI's download set: the main script, one file per axis and, in `merged/` beside them, one file with all
+    the axes under the main file's name. Without axes only the main script. Files in `skip` are not written (and not
+    returned). Returns every path written, the main one first, the merged one last."""
     path = Path(path)
     script.save(path)
     paths = [path]
@@ -122,13 +124,15 @@ def save_both(script: Funscript, axes: dict[str, Funscript], path: str | Path, s
             paths.append(target)
     target = merged_path(path)
     if target not in skip:
+        target.parent.mkdir(parents=True, exist_ok=True)
         save_script(script, axes, target, merged=True)
         paths.append(target)
     return paths
 
 
-def download_files(path: str | Path, opts: PipelineOptions) -> list[Path]:
-    """The files save_both writes for `path` with these settings (the main one first)."""
+def download_files(path: str | Path, opts: PipelineOptions) -> tuple[list[Path], list[Path]]:
+    """What save_both writes for `path` with these settings: (the main file and one file per axis, the merged file —
+    empty without axes)."""
     path = Path(path)
     on = [axis for axis, _ in enabled(opts)]
-    return [path, *(axis_path(path, a) for a in on), *([merged_path(path)] if on else [])]
+    return [path, *(axis_path(path, a) for a in on)], ([merged_path(path)] if on else [])

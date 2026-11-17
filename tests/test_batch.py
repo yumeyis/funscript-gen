@@ -139,15 +139,15 @@ def test_web_ui_batch_fills_the_table_and_opens_a_result_in_the_generate_tab(tmp
     files = [str(tmp_path / n) for n in ("a.mp4", "bad.mp4", "c.mp4")]
     steps = list(ui.run_batch_ui(files, "", *values, progress=lambda *a, **k: None))
     assert len(steps) == 4  # after each video, and the summary
-    table, out_files, msg, jobs, pick = steps[-1]
+    table, out_files, _merged, msg, jobs, pick = steps[-1]
     assert [row[2] for row in table["value"]] == ["完成", "失敗", "完成"]
     assert "broken video" in table["value"][1][-1] and "完成 2 部、失敗 1 部" in msg
     assert [Path(f).name for f in out_files] == ["a.funscript", "c.funscript"]
     assert list(jobs) == pick["choices"] == ["1. a.mp4", "3. c.mp4"]
 
     out = ui.open_batch_job(jobs, "3. c.mp4")
-    assert out[0] == [str(jobs["3. c.mp4"].out_path)] and out[5] is jobs["3. c.mp4"]
-    assert out[7] == files[2] and out[8] == "" and out[9].selected == "gen"
+    assert out[0] == [str(jobs["3. c.mp4"].out_path)] and out[6] is jobs["3. c.mp4"]
+    assert out[8] == files[2] and out[9] == "" and out[10].selected == "gen"
     with pytest.raises(gr.Error):
         ui.open_batch_job(jobs, None)
     with pytest.raises(gr.Error):
@@ -174,7 +174,7 @@ def test_web_ui_batch_cancel_keeps_the_finished_videos(tmp_path, monkeypatch):
     ui.cancel_run()  # an old press does not cancel the next batch
     steps = list(ui.run_batch_ui([str(tmp_path / n) for n in ("a.mp4", "b.mp4", "c.mp4")], "", *values,
                                  progress=lambda *a, **k: None))
-    table, _, _, jobs, _ = steps[-1]
+    table, _, _, _, jobs, _ = steps[-1]
     assert [row[2] for row in table["value"]] == ["完成", "已取消", "已取消"] and list(jobs) == ["1. a.mp4"]
     demo = ui.build()
     fns = [f for f in demo.fns.values() if f.fn is not None and f.fn.__name__ == "run_batch_ui"]

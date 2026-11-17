@@ -214,7 +214,7 @@ def test_table_click_flips_only_from_the_flip_column(tmp_path):
     job = _job(tmp_path)
     col = SCENE_COLUMNS.index(FLIP_COLUMN)
     other = gr.SelectData(None, {"index": [0, 1], "value": 0.0, "row_value": [0], "col_value": [], "selected": True})
-    assert ui.flip_from_table(job, 0.0, False, "", other) == (gr.update(),) * 6 and not job.manual
+    assert ui.flip_from_table(job, 0.0, False, "", other) == (gr.update(),) * 7 and not job.manual
     click = gr.SelectData(None, {"index": [0, col], "value": "⇅", "row_value": [0], "col_value": [], "selected": True})
     out = ui.flip_from_table(job, 1500.0, True, "", click)
     assert job.manual == {0} and job.result.plans[0].flipped
@@ -412,7 +412,7 @@ def test_summary_lists_scenes_that_may_be_inverted_until_flipped(tmp_path):
 
     job = _job(tmp_path)
     job.result.plans[1].asym_hint = True  # the asymmetry check flagged it, --asym-sign was off
-    _, summary, _, _, player = ui.job_outputs(job)
+    _, summary, _, _, player, _ = ui.job_outputs(job)
     assert "鏡頭 1 可能高低相反" in summary
     assert '&quot;i&quot;:1,&quot;flipped&quot;:false,&quot;check&quot;:true' in player  # shaded in the preview
     _, summary, _, _, player = ui.flip_scene(job, 1)[:5]  # flipped by hand: no longer listed

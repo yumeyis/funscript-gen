@@ -2,9 +2,14 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 合併的多軸單檔下載後與主軸檔同名（commit: `Name the merged axes download like the main file`）
+- 目的：使用者要求合併的單檔下載後檔名和主軸檔一樣，不加 `_merged`。
+- 修改：合併檔改放輸出資料夾的 `merged/<名稱>.funscript`；Web UI 的產生與批次分頁把下載分成兩個框（主軸與各軸檔、合併單檔），避免同名檔案出現在同一個清單；影片旁的副本不再寫合併檔（會和主檔同名）。
+- 驗證：`uv run pytest` 477 項通過；未在瀏覽器實際操作下載框。
+
 ## 2026-11-17 — Web UI 同時提供分開與合併的多軸下載（commit: `Offer separate and merged axis downloads together in the web UI`）
 - 目的：使用者要求產生的多軸腳本可以個別下載，也可以合併成一個檔案下載，且兩種方式同時顯示。
-- 修改：新增 `axes.save_both`／`download_files`／`merged_path`：Web UI 的產生與批次分頁一律寫出主檔、每軸一檔（`.pitch`／`.surge`）與含全部軸的 `<名稱>_merged.funscript`，下載框全部列出，摘要多一行說明；「多軸寫進同一個檔案」不再是 Web UI 的設定（CLI 與批次指令的 `--axes-merged` 照舊）；影片旁的副本不覆蓋非本程式寫的軸檔與合併檔；手動編輯與反轉後合併檔一併更新。
+- 修改：新增 `axes.save_both`／`download_files`／`merged_path`：Web UI 的產生與批次分頁一律寫出主檔、每軸一檔（`.pitch`／`.surge`）與含全部軸的單一檔案，單一檔案放在 `merged/` 資料夾、檔名與主檔相同（下載後就是 `<名稱>.funscript`），下載區分成兩個框，摘要多一行說明；「多軸寫進同一個檔案」不再是 Web UI 的設定（CLI 與批次指令的 `--axes-merged` 照舊）；影片旁的副本只寫主檔與軸檔（合併檔和主檔同名），不覆蓋非本程式寫的軸檔；手動編輯與反轉後合併檔一併更新。
 - 驗證：`uv run pytest` 通過（新增 `save_both` 測試，Web UI 測試改成檢查三個檔案與合併檔內容）；主軸輸出沒有動。未在瀏覽器實際操作下載框。
 
 ## 2026-11-16 — 由行程推算俯仰與前後軸（commit: `Add pitch and surge axes derived from the stroke`）

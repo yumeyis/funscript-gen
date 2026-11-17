@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import gradio as gr
 
-from funscript_gen.axes import axis_path, derive_axes, download_files, merged_path, save_both
+from funscript_gen.axes import MERGED_DIR, axis_path, derive_axes, download_files, merged_path, save_both
 from funscript_gen.batch import VIDEO_SUFFIXES
 from funscript_gen.devices import DeviceError
 from funscript_gen.devices import check as check_devices
@@ -1097,7 +1097,7 @@ def save_job(job: Job) -> tuple[list[Path], dict[str, Funscript]]:
     axes = derive_axes(script, job.result.plans, job.opts)
     written = save_both(script, axes, job.out_path)
     if job.copy_to is not None:
-        keep = [p for p in (*(axis_path(job.copy_to, a) for a in axes), merged_path(job.copy_to)) if not replaceable(p)]
+        keep = [merged_path(job.copy_to), *(p for p in (axis_path(job.copy_to, a) for a in axes) if not replaceable(p))]  # the merged file has the main file's name: not beside the video
         save_both(script, axes, job.copy_to, skip=keep)
     return written, axes
 
@@ -1110,7 +1110,7 @@ def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
     written, axes = save_job(job)
     lines = [t("web.run.actions", n=len(script.actions)) + job.lines[0], *job.lines[1:]]
     if axes:
-        lines.append(t("web.run.axes_files", axes=t("sep.list").join(axes), merged=merged_path(job.out_path).name))
+        lines.append(t("web.run.axes_files", axes=t("sep.list").join(axes)))
     suspects = possibly_inverted(job.result)
     if suspects:
         lines.append(t("web.run.suspects", scenes=', '.join(map(str, suspects))))
@@ -1134,8 +1134,9 @@ def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
     fig = plot_result(job.result, job.reference)
     player = preview(job.video, script, job.reference, job.scene_list(), start_ms, play, suspects,
                      scene_regions(job.result.plans), axes=axes, unsure=unsure)
-    return ([str(p) for p in written], "\n\n".join(lines), fig,
-            gr.update(value=scene_rows(job.result), headers=scene_headers()), player)
+    merged = [str(p) for p in written if p.parent.name == MERGED_DIR]
+    return ([str(p) for p in written if p.parent.name != MERGED_DIR], "\n\n".join(lines), fig,
+            gr.update(value=scene_rows(job.result), headers=scene_headers()), player, merged or None)
 
 
 def flip_scene(job: Job, number: int, start_ms: float = 0.0, play: bool = False):
@@ -1165,7 +1166,7 @@ def flip_from_table(job: Job | None, t_ms: float, play: bool, edits: str, evt: g
     from funscript_gen.report import SCENE_COLUMNS
 
     if job is None or evt.index is None or evt.index[1] != SCENE_COLUMNS.index(FLIP_COLUMN):
-        return (gr.update(),) * 6
+        return (gr.update(),) * 7
     apply_edits(job, edits)  # unsaved edits: keep them
     return flip_scene(job, int(evt.row_value[0]), max(0.0, t_ms if t_ms is not None else 0.0), bool(play))
 
@@ -1186,7 +1187,7 @@ def save_edits(job: Job | None, t_ms: float, play: bool, edits: str = ""):
         raise gr.Error(t("web.err.generate_first"))
     n = apply_edits(job, edits)
     if n is None:
-        return (*(gr.update(),) * 5, t("web.msg.no_edits"))
+        return (*(gr.update(),) * 6, t("web.msg.no_edits"))
     return (*job_outputs(job, t_ms, play), t("web.saved_edits_job", n=n))
 
 
@@ -1397,7 +1398,7 @@ def batch_summary(items: list, out_dir: Path) -> str:
 def run_batch_ui(files, local_paths, *values, progress=None):
     """批次: every uploaded video, then every video in `local_paths` (desktop app only: one video or folder per line),
     with the 產生 tab's settings (FORM_NAMES order), one after another, into one output folder. A generator: the table
-    fills in as the videos finish. Yields (table, files, summary, jobs, choices)."""
+    fills in as the videos finish. Yields (table, files, merged files, summary, jobs, choices)."""
     from funscript_gen.batch import BatchItem, output_paths, run_batch
 
     if progress is None:  # from Gradio: its progress tracker comes last
@@ -1417,8 +1418,10 @@ def run_batch_ui(files, local_paths, *values, progress=None):
     jobs: dict[str, Job] = {}
 
     def outputs(note: str = ""):
-        files_out = [str(p) for i in items if i.status == "done" for p in download_files(i.output, opts)]
-        return (gr.update(value=batch_rows(items), headers=batch_columns()), files_out or None,
+        sets = [download_files(i.output, opts) for i in items if i.status == "done"]
+        files_out = [str(p) for single, _ in sets for p in single]
+        merged_out = [str(p) for _, both in sets for p in both]
+        return (gr.update(value=batch_rows(items), headers=batch_columns()), files_out or None, merged_out or None,
                 note or batch_summary(items, out_dir), jobs, gr.update(choices=list(jobs), value=None))
 
     _cancel.clear()

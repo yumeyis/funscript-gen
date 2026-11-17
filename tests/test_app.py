@@ -258,12 +258,12 @@ def test_batch_of_a_local_folder_writes_beside_each_video(tmp_path, monkeypatch)
     for name in ("a.mp4", "b.mp4"):
         (folder / name).write_bytes(b"x")
     ui.output_store().set_beside_video(True)
-    *_, (table, files, msg, jobs, _) = ui.run_batch_ui(None, str(folder), *_form(ui), progress=lambda *a, **k: None)
+    *_, (table, files, _merged, msg, jobs, _) = ui.run_batch_ui(None, str(folder), *_form(ui), progress=lambda *a, **k: None)
     assert [row[2] for row in table["value"]] == ["完成", "完成"]
     assert all(Path(f).is_relative_to(tmp_path / "out") for f in files)
     assert (folder / "a.funscript").exists() and (folder / "b.funscript").exists()
     out = ui.open_batch_job(jobs, "1. a.mp4")
-    assert out[7] is None and out[8] == str(folder / "a.mp4")  # into the path box, not the upload box
+    assert out[8] is None and out[9] == str(folder / "a.mp4")  # into the path box, not the upload box
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="sends SIGINT")
