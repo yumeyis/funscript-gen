@@ -54,7 +54,7 @@ The motion in the picture first has to be assigned "which way is the push in". T
 | Bridging scene cuts | On by default: when the next scene does not continue the previous scene's rhythm at a cut, one repeat of the previous scene's motion is added so the cut does not stall or jerk (`--no-bridge` turns it off) |
 | Keep the height of slow motion (experimental) | `--scene-center`: in scenes without a clear rhythm, slow large strokes also keep their height |
 | Output settings | Output range (e.g. 40–90), stroke multiplier, maximum speed, minimum stroke size |
-| Pitch and surge axes | Off by default: `--pitch` (R2) and `--surge` (L1) also write `<name>.pitch.funscript` and `<name>.surge.funscript` (`--axes-merged` puts them into the same file). The web UI always offers both downloads: one file per axis, and, in a separate box, one file with all axes (it downloads under the main file's name, `<name>.funscript`). The two axes are derived from the stroke (position = 50 − gain × stroke; `--axes-follow same` for the same direction), not measured from the picture; sway, roll and twist are not generated. Hand-made multi-axis scripts mostly do this, but the gain and direction differ by author, so it does not make the stroke more accurate, and an axis is only as right as the stroke's direction |
+| Pitch, surge and twist axes | Off by default: `--pitch` (R2), `--surge` (L1) and `--twist` (R0) also write `<name>.pitch.funscript`, `<name>.surge.funscript` and `<name>.twist.funscript` (`--axes-merged` puts them into the same file). The web UI always offers both downloads: one file per axis, and, in a separate box, one file with all axes (it downloads under the main file's name, `<name>.funscript`). Pitch and surge are smaller copies of the stroke (position = 50 − gain × stroke; `--axes-follow same` for the same direction); twist appears only where several strokes in a row are small, twisting back and forth once per stroke (one side at the stroke's low point, the other at its high point), and stays at 50 elsewhere. All of them are derived from the stroke, not measured from the picture; sway and roll are not generated. Hand-made multi-axis scripts mostly do this, but the way differs by author, so it does not make the stroke more accurate, and an axis is only as right as the stroke's direction and size |
 
 ### Other
 
@@ -255,6 +255,9 @@ uv run funscript-gen generate video.mp4 --dwell --curve
 # Also write the pitch and surge axes derived from the stroke (video.pitch.funscript, video.surge.funscript)
 uv run funscript-gen generate video.mp4 --pitch --surge
 
+# Also write a twist axis (video.twist.funscript); --twist-shallow 100 twists on every stroke
+uv run funscript-gen generate video.mp4 --twist
+
 # Turn off the direction checks from part boxes and stroke speed (faster; the part detection adds about half the time on the CPU)
 uv run funscript-gen generate video.mp4 --no-part-sign --no-asym-sign
 
@@ -328,6 +331,7 @@ uv run funscript-gen lang list
 | `--scene-center/--no-scene-center` | off | Experimental: scenes without a clear rhythm are placed by the whole scene's range |
 | `--pitch/--no-pitch`, `--pitch-gain` | off / 0.5 | Also write a pitch axis (R2): 50 − gain × stroke, derived from the stroke |
 | `--surge/--no-surge`, `--surge-gain` | off / 0.35 | Also write a surge axis (L1), made the same way |
+| `--twist/--no-twist`, `--twist-amount`, `--twist-shallow` | off / 25 / 30 | Also write a twist axis (R0): where at least two strokes in a row move at most `--twist-shallow` (0–100 of the output range), it twists back and forth once per stroke, `--twist-amount` either side of 50; 50 elsewhere |
 | `--axes-follow` | opposite | How these axes go against the stroke: `opposite` or `same` |
 | `--axes-merged/--no-axes-merged` | off | Put the extra axes into the main file's `axes` instead of separate files (the web UI ignores it and offers both) |
 | `--fps` / `--scene-threshold` | 30 / 30 | Analysis frame rate; scene cut sensitivity (lower cuts more easily) |
@@ -369,7 +373,7 @@ The CLI messages, the web UI, the desktop app and the preview player come in Tra
 - **Each scene (or 20 s chunk) uses one fixed analysis region**: when the subject moves a lot or the camera pans, the subject may leave the region. The preview shows the region analysed in each scene.
 - **Optical flow cannot follow pictures without texture** (a plain background); large plain areas in animation may have a similar problem (not verified).
 - **Full strokes are set by the big motions of the whole video**: when the whole video has only small motion, use `--gain` to make it smaller.
-- **Only pitch and surge can be derived from the stroke** (`--pitch`, `--surge`): sway, roll, twist and the other axes are not output, and a derived axis is only as right as the stroke's direction.
+- **Only pitch, surge and twist can be derived from the stroke** (`--pitch`, `--surge`, `--twist`): sway, roll and the other axes are not output, and a derived axis is only as right as the stroke's direction. Twist goes where this program sees small strokes; authors often twist where this program writes big strokes, so it often lands in other places than in a hand-made script; `--twist-shallow 100` twists on every stroke.
 - **Scene splitting only detects hard cuts**; fades and dissolves may not be detected, and a long shot's chunk boundaries may have fewer actions.
 
 **AI**

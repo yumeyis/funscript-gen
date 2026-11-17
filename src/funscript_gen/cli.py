@@ -130,9 +130,9 @@ def _report(result: PipelineResult, opts, output: Path, debug: bool) -> None:
     written = save_script(result.funscript, axes, output, opts.axes_merged)
     console.print(f"wrote [bold]{output}[/] — {len(result.funscript.actions)} actions, {len(result.plans)} scenes")
     if axes:
-        gains = ", ".join(f"{axis} {gain:g}" for axis, gain in enabled(opts))
+        gains = ", ".join(f"{axis} {'swing' if axis == 'R0' else 'gain'} {gain:g}" for axis, gain in enabled(opts))
         where = "in the same file" if opts.axes_merged else ", ".join(str(p) for p in written[1:])
-        console.print(f"  axes derived from the stroke, not measured from the picture ({opts.axes_follow}, gain {gains}): {where}")
+        console.print(f"  axes derived from the stroke, not measured from the picture ({opts.axes_follow}, {gains}): {where}")
     if result.ai_notice:
         console.print(f"[yellow]{result.ai_notice}[/]")
     if result.flow_device is not None:

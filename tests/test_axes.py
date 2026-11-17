@@ -1,4 +1,4 @@
-"""The axes derived from the stroke (pitch, surge): the formula, the range and rest scenes, the files written."""
+"""The axes derived from the stroke (pitch, surge, twist): the formulas, the range and rest scenes, the files written."""
 
 import json
 
@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from funscript_gen import multiaxis
-from funscript_gen.axes import axis_path, coupled, derive_axes, enabled, output_files, save_script
+from funscript_gen.axes import axis_path, coupled, derive_axes, enabled, output_files, save_script, twist
 from funscript_gen.export.funscript import Action, Funscript
 from funscript_gen.options import BY_NAME, UI_OPTIONS, OptionError, build, defaults, resolve, values_of
 from funscript_gen.pipeline import PipelineOptions, ScenePlan
@@ -43,6 +43,52 @@ def test_rest_scenes_are_neutral():
     assert [a.pos for a in out] == [50, 50, 0, 50]  # the stroke at 100 would be 0; at 0 it would be 50
 
 
+def _strokes(spec: list[tuple[int, int]], step: int = 250) -> list[Action]:
+    """Turning points every `step` ms going between each (low, high) pair, one stroke per pair."""
+    acts, at = [], 0
+    for low, high in spec:
+        acts += [Action(at, low), Action(at + step, high)]
+        at += 2 * step
+    return acts
+
+
+def test_twist_swings_against_the_stroke_on_a_run_of_shallow_strokes():
+    acts = _strokes([(0, 100)] * 2 + [(70, 90)] * 3 + [(0, 100)] * 2)  # big, shallow, big
+    out = twist(acts, 25, 25, 4, 0, 100)
+    assert [a.at for a in out] == [a.at for a in acts]
+    # the shallow run is turns 4..9 (70, 90, ...; the drops from 100 and to 0 are too big): low turn 75, high turn 25
+    assert [a.pos for a in out] == [50, 50, 50, 50, 75, 25, 75, 25, 75, 25, 50, 50, 50, 50]
+    assert [a.pos for a in twist(acts, 25, 30, 4, 0, 100)][3] == 25  # 100 -> 70 moves 30: shallow at 30
+    same = twist(acts, 25, 25, 4, 0, 100, follow="same")
+    assert [a.pos for a in same][4:10] == [25, 75, 25, 75, 25, 75]
+    with pytest.raises(ValueError):
+        twist(acts, 25, 30, 4, 0, 100, follow="sideways")
+
+
+def test_twist_needs_a_long_enough_run_and_short_moves():
+    acts = _strokes([(0, 100)] * 2 + [(70, 90)] + [(0, 100)] * 2)  # one shallow stroke: three small moves at most
+    assert {a.pos for a in twist(acts, 25, 30, 4, 0, 100)} == {50}
+    slow = _strokes([(70, 90)] * 4, step=1500)  # small but each move 1.5 s: not strokes
+    assert {a.pos for a in twist(slow, 25, 30, 4, 0, 100)} == {50}
+    every = twist(_strokes([(0, 100)] * 3), 25, 100, 4, 0, 100)  # shallow 100: every stroke twists
+    assert [a.pos for a in every] == [75, 25, 75, 25, 75, 25]
+    assert twist([], 25, 30, 4, 0, 100) == []
+
+
+def test_twist_follows_the_line_between_turns_and_holds_plateaus_and_rests():
+    acts = [Action(0, 70), Action(100, 80), Action(250, 90), Action(500, 70), Action(750, 90), Action(1000, 70),
+            Action(1100, 70), Action(1250, 90)]
+    out = twist(acts, 20, 30, 4, 0, 100)
+    # 80 is halfway from the low turn (70) to the high turn (90): halfway from 70 to 30; the plateau holds
+    assert [a.pos for a in out] == [70, 50, 30, 70, 30, 70, 70, 30]
+    held = twist([*acts, Action(1400, 90)], 20, 30, 4, 0, 100)  # a plateau at the end
+    assert [a.pos for a in held][-2:] == [30, 30]
+    rest = twist(acts, 20, 30, 4, 0, 100, rest_spans=[(0, 600)])  # the run is cut by the rest scene
+    assert {a.pos for a in rest} == {50}
+    # positions within the output range: 70..90 of 0..100 is 40..80 of 20..70, too big for 30
+    assert {a.pos for a in twist(acts, 20, 30, 4, 20, 70)} == {50}
+
+
 def _plans() -> list[ScenePlan]:
     return [ScenePlan(Scene(0, 0, 1000), rest=True), ScenePlan(Scene(1, 1000, 2000))]
 
@@ -58,6 +104,19 @@ def test_derive_axes_makes_the_enabled_axes_in_axis_order():
     assert axes["R2"].metadata == script.metadata and axes["R2"].range == script.range
     assert enabled(PipelineOptions(pitch=True)) == [("R2", 0.5)]
     assert list(derive_axes(script, _plans(), PipelineOptions(surge=True, axes_follow="same"))) == ["L1"]
+    both = derive_axes(script, _plans(), PipelineOptions(pitch=True, twist=True))
+    assert list(both) == ["R0", "R2"]  # twist (R0) before pitch, as a merged file lists them
+    assert enabled(PipelineOptions(twist=True, twist_amount=30)) == [("R0", 30)]
+
+
+def test_derive_axes_twists_with_the_settings():
+    acts = _strokes([(70, 90)] * 3)
+    script = Funscript(acts)
+    axes = derive_axes(script, [], PipelineOptions(twist=True, twist_amount=30))
+    assert [a.pos for a in axes["R0"].actions] == [80, 20, 80, 20, 80, 20]
+    assert {a.pos for a in derive_axes(script, [], PipelineOptions(twist=True, twist_shallow=10))["R0"].actions} == {50}
+    same = derive_axes(script, [], PipelineOptions(twist=True, axes_follow="same"))
+    assert [a.pos for a in same["R0"].actions][:2] == [25, 75]
 
 
 def test_without_axes_the_main_file_is_what_funscript_save_writes(tmp_path):
@@ -111,7 +170,12 @@ def test_the_options_build_and_round_trip():
     assert {"pitch", "pitch_gain", "surge", "surge_gain", "axes_follow"} <= {o.name for o in UI_OPTIONS}
     assert "axes_merged" not in {o.name for o in UI_OPTIONS}  # the web UI offers both ways at once
     assert not defaults()["pitch"] and not defaults()["surge"] and defaults()["axes_follow"] == "opposite"
-    for bad in ({"pitch_gain": 0}, {"surge_gain": 1.5}, {"axes_follow": "up"}):
+    tw = build(resolve({"twist": True, "twist_amount": 30, "twist_shallow": 100}))
+    assert tw.twist and (tw.twist_amount, tw.twist_shallow) == (30, 100)
+    assert values_of(tw)["twist_amount"] == 30 and {"twist", "twist_amount", "twist_shallow"} <= {o.name for o in UI_OPTIONS}
+    assert not defaults()["twist"] and (defaults()["twist_amount"], defaults()["twist_shallow"]) == (25, 30)
+    for bad in ({"pitch_gain": 0}, {"surge_gain": 1.5}, {"axes_follow": "up"}, {"twist_amount": 0},
+                {"twist_amount": 60}, {"twist_shallow": 101}, {"twist_amount": 2.5}):
         with pytest.raises(OptionError):
             build(resolve(bad))
 
@@ -162,6 +226,14 @@ def test_render_writes_the_axes_beside_the_script(tmp_path):
     assert [a.at for a in pitch.actions] == [a.at for a in stroke.actions]
     assert [a.pos for a in pitch.actions] == [round(max(0, min(100, 50 - 0.5 * a.pos))) for a in stroke.actions]
     assert multiaxis.classify([out, tmp_path / "syn.pitch.funscript", tmp_path / "syn.surge.funscript"]).kind == "merge"
+
+    r = CliRunner().invoke(app, ["render", str(tmp_path / "syn.analysis.pkl"), "-o", str(out), "--no-part-sign",
+                                 "--twist", "--twist-shallow", "100", "--twist-amount", "20"])
+    assert r.exit_code == 0, r.output
+    assert "R0 swing 20" in " ".join(r.output.split())
+    twisted = Funscript.load(tmp_path / "syn.twist.funscript")
+    assert twisted.actions == twist(stroke.actions, 20, 100, 4, 0, 100)  # every stroke: shallow 100
+    assert {a.pos for a in twisted.actions} - {50} and all(30 <= a.pos <= 70 for a in twisted.actions)
 
     r = CliRunner().invoke(app, ["render", str(tmp_path / "syn.analysis.pkl"), "-o", str(tmp_path / "m.funscript"),
                                  "--no-part-sign", "--pitch", "--axes-merged"])

@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 由行程推算扭轉軸（commit: `Add a twist axis derived from runs of shallow strokes`）
+- 目的：使用者要求依人工腳本的扭轉軸寫演算法產生扭轉軸（R0）。
+- 修改：`axes.twist`：連續至少兩下的淺行程（半行程幅度 ≤ `--twist-shallow` 30）每一下扭轉來回一次（行程低點 50 + `--twist-amount` 25、高點 50 − 25，`--axes-follow same` 對調），其他時間 50；新設定 `--twist`（預設關）在 CLI、批次與 Web UI 都寫 `<名稱>.twist.funscript` 或合併檔；實驗腳本 `scripts/experiments/twist_rule.py`。
+- 驗證：`uv run pytest` 通過；行程輸出不變（`--replay` 46/46 段逐點相同）。規則套在人工行程上能找到作者扭轉的時間的 64%，套在本程式的行程上只有 25%，以 MAE 量比固定 50 差，文件照實說明。
+
 ## 2026-11-17 — 合併的多軸單檔下載後與主軸檔同名（commit: `Name the merged axes download like the main file`）
 - 目的：使用者要求合併的單檔下載後檔名和主軸檔一樣，不加 `_merged`。
 - 修改：合併檔改放輸出資料夾的 `merged/<名稱>.funscript`；Web UI 的產生與批次分頁把下載分成兩個框（主軸與各軸檔、合併單檔），避免同名檔案出現在同一個清單；影片旁的副本不再寫合併檔（會和主檔同名）。

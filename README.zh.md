@@ -54,7 +54,7 @@
 | 鏡頭切換處銜接 | 預設開啟：鏡頭切換處接不上前一個鏡頭的節奏時，補上一次前一個鏡頭的動作，避免切換處停住或動作生硬（`--no-bridge` 關閉） |
 | 慢動作保留高低（實驗性） | `--scene-center`：沒有明顯節奏的鏡頭，慢速的大動作也保留高低 |
 | 輸出設定 | 輸出範圍（例如 40–90）、行程倍率、最大速度、最小動作幅度 |
-| 俯仰與前後軸 | 預設關閉：`--pitch`（R2）與 `--surge`（L1）另外輸出 `<名稱>.pitch.funscript`、`<名稱>.surge.funscript`（`--axes-merged` 則寫進同一個檔案）。Web UI 固定同時提供兩種下載：每個軸一個檔案（含主軸檔），以及另一個框中含全部軸的單一檔案（下載後檔名與主軸檔相同，`<名稱>.funscript`）。這兩軸是由行程推算的（位置 = 50 − 倍率 × 行程；`--axes-follow same` 為同向），不是從畫面量出來的；擺動、側傾、扭轉不會產生。人工的多軸腳本多半這樣做，但倍率與方向每位作者不同，這不會讓行程更準，軸的方向也只和行程的方向一樣可靠 |
+| 俯仰、前後與扭轉軸 | 預設關閉：`--pitch`（R2）、`--surge`（L1）與 `--twist`（R0）另外輸出 `<名稱>.pitch.funscript`、`<名稱>.surge.funscript`、`<名稱>.twist.funscript`（`--axes-merged` 則寫進同一個檔案）。Web UI 固定同時提供兩種下載：每個軸一個檔案（含主軸檔），以及另一個框中含全部軸的單一檔案（下載後檔名與主軸檔相同，`<名稱>.funscript`）。俯仰與前後是行程的縮小複本（位置 = 50 − 倍率 × 行程；`--axes-follow same` 為同向）；扭轉只在連續幾下都是小行程的段落出現，每一下行程扭轉來回一次（行程在低點時扭到一邊、高點時扭到另一邊），其他時間停在 50。這些軸都由行程推算，不是從畫面量出來的；擺動、側傾不會產生。人工的多軸腳本多半這樣做，但做法每位作者不同，這不會讓行程更準，軸也只和行程的方向與大小一樣可靠 |
 
 ### 其他
 
@@ -255,6 +255,9 @@ uv run funscript-gen generate video.mp4 --dwell --curve
 # 另外輸出由行程推算的俯仰軸與前後軸（video.pitch.funscript、video.surge.funscript）
 uv run funscript-gen generate video.mp4 --pitch --surge
 
+# 另外輸出扭轉軸（video.twist.funscript）；--twist-shallow 100 讓每一下都扭轉
+uv run funscript-gen generate video.mp4 --twist
+
 # 關閉部位框與行程快慢的方向判斷（較快，部位偵測在 CPU 上會多約一半時間）
 uv run funscript-gen generate video.mp4 --no-part-sign --no-asym-sign
 
@@ -328,7 +331,8 @@ uv run funscript-gen lang list
 | `--scene-center/--no-scene-center` | 關閉 | 實驗性：沒有明顯節奏的鏡頭以整個鏡頭的範圍決定位置 |
 | `--pitch/--no-pitch`、`--pitch-gain` | 關閉 / 0.5 | 另外輸出俯仰軸（R2）：50 − 倍率 × 行程，由行程推算 |
 | `--surge/--no-surge`、`--surge-gain` | 關閉 / 0.35 | 另外輸出前後軸（L1），做法同上 |
-| `--axes-follow` | opposite | 這兩軸與行程的關係：`opposite`（相反）或 `same`（同向） |
+| `--twist/--no-twist`、`--twist-amount`、`--twist-shallow` | 關閉 / 25 / 30 | 另外輸出扭轉軸（R0）：連續至少兩下行程都不超過 `--twist-shallow`（輸出範圍的 0–100）時，每一下扭轉來回一次，幅度是 50 兩側各 `--twist-amount`；其他時間 50 |
+| `--axes-follow` | opposite | 這些軸與行程的關係：`opposite`（相反）或 `same`（同向） |
 | `--axes-merged/--no-axes-merged` | 關閉 | 把多出來的軸寫進主檔的 `axes`，不另存檔案（Web UI 不看這個設定，兩種都提供） |
 | `--fps` / `--scene-threshold` | 30 / 30 | 分析幀率；鏡頭切換靈敏度（越小越容易切分） |
 | `--flow-width` | 480 | 光流計算的畫面寬度（160–480）；直式影片比這窄時不放大 |
@@ -369,7 +373,7 @@ CLI 的訊息、Web UI、桌面版與預覽播放器有繁體中文（`zh-TW`）
 - **每個鏡頭（或 20 秒分段）只用一個固定的分析區域**：主體大幅移動或鏡頭運鏡時，主體可能移出區域。預覽中可以看到每個鏡頭分析的區域。
 - **光流追不到沒有紋理的畫面**（單色背景）；動畫中大片單色的畫面可能有類似問題（未驗證）。
 - **滿行程以整支影片的大動作為準**：整支都是小動作時可以用 `--gain` 調小。
-- **只有俯仰與前後兩軸可以由行程推算**（`--pitch`、`--surge`）：擺動、側傾、扭轉等軸不輸出，推算的軸也只和行程的方向一樣可靠。
+- **只有俯仰、前後與扭轉可以由行程推算**（`--pitch`、`--surge`、`--twist`）：擺動、側傾等軸不輸出，推算的軸也只和行程的方向一樣可靠。扭轉加在本程式判斷為小行程的段落，作者常在本程式輸出大行程的段落加扭轉，所以位置常和人工腳本不同；要每一下都扭轉可設 `--twist-shallow 100`。
 - **鏡頭切換只偵測硬切換**，淡入淡出、溶接可能偵測不到；長鏡頭的分段處動作點可能較少。
 
 **AI**

@@ -230,7 +230,7 @@ OPTIONS: tuple[Opt, ...] = (
         ui=True),
     Opt("pitch", "bool", False, ("pitch",), group="output",
         help="Also write a pitch axis (R2, <output>.pitch.funscript) derived from the stroke: 50 - gain * stroke. "
-             "Not measured from the picture; sway, roll and twist are not generated",
+             "Not measured from the picture; sway and roll are not generated",
         ui=True),
     Opt("pitch_gain", "float", 0.5, ("pitch_gain",), valid=(0, 1, True, False), group="output", row="pitch",
         show_if="pitch", slider=(0.1, 1, 0.05), help="--pitch: how far the axis moves per unit of the stroke (0..1)",
@@ -241,9 +241,21 @@ OPTIONS: tuple[Opt, ...] = (
     Opt("surge_gain", "float", 0.35, ("surge_gain",), valid=(0, 1, True, False), group="output", row="surge",
         show_if="surge", slider=(0.1, 1, 0.05), help="--surge: how far the axis moves per unit of the stroke (0..1)",
         ui=True),
+    Opt("twist", "bool", False, ("twist",), group="output",
+        help="Also write a twist axis (R0, <output>.twist.funscript) derived from the stroke: on runs of shallow strokes "
+             "it twists back and forth once per stroke, elsewhere it stays at 50. Not measured from the picture",
+        ui=True),
+    Opt("twist_amount", "int", 25, ("twist_amount",), valid=(1, 50, False, False), group="output", row="twist",
+        show_if="twist", slider=(5, 50, 1), help="--twist: how far the twist swings either side of 50",
+        ui=True),
+    Opt("twist_shallow", "int", 30, ("twist_shallow",), valid=(1, 100, False, False), group="output", row="twist",
+        show_if="twist", slider=(5, 100, 5),
+        help="--twist: twist where at least two strokes in a row (four moves) move at most this much (0..100 of the "
+             "output range); 100 twists on every stroke",
+        ui=True),
     Opt("axes_follow", "choice", "opposite", ("axes_follow",), group="output", control="segmented",
         values=("opposite", "same"),
-        help="--pitch/--surge: opposite (the stroke goes up, the axis goes down; what most hand-made scripts do) | "
+        help="--pitch/--surge/--twist: opposite (the stroke goes up, the axis goes down; what most hand-made scripts do) | "
              "same",
         ui=True),
     Opt("axes_merged", "bool", False, ("axes_merged",), group="output",

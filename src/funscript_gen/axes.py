@@ -1,9 +1,10 @@
-"""The other axes of a multi-axis script, derived from the stroke (pitch R2 and surge L1).
+"""The other axes of a multi-axis script, derived from the stroke (pitch R2, surge L1 and twist R0).
 
-Hand-made multi-axis scripts mostly hold these two axes as scaled copies of the stroke, most often opposite to it
-(the stroke goes up, the axis down), around the middle of the range. This module makes that kind of copy; it does not
-measure anything from the picture (PLAN 2026-11-16: no picture cue followed an axis better than the stroke itself), so
-sway, roll and twist are not generated, and the copies are only as right as the stroke's direction.
+Hand-made multi-axis scripts mostly hold pitch and surge as scaled copies of the stroke, most often opposite to it
+(the stroke goes up, the axis down), around the middle of the range; they twist only in bursts, over runs of shallow
+strokes, one twist back and forth per stroke. This module makes those shapes; it does not measure anything from the
+picture (PLAN 2026-11-16 / 11-17: no picture cue followed an axis better than the stroke itself), so sway and roll are
+not generated, and the axes are only as right as the stroke's direction and size.
 
 Pure (no video, no AI): derive_axes() takes the finished script, so hand edits and flips carry over to the axes.
 """
@@ -20,8 +21,10 @@ from funscript_gen.pipeline import PipelineOptions, ScenePlan
 NEUTRAL = 50
 MERGED_DIR = "merged"  # the folder of the file with all axes (web UI downloads)
 FOLLOWS = ("opposite", "same")
-# axis id -> the PipelineOptions switch and gain that make it
-AXIS_OPTIONS = {"L1": ("surge", "surge_gain"), "R2": ("pitch", "pitch_gain")}
+MAX_HALF_MS = 1000  # twist: a longer move between two turning points is not a stroke (a pause, a slow drift)
+TWIST_MIN_RUN = 4  # twist: shallow half-strokes in a row (two strokes) before the twist starts
+# axis id -> the PipelineOptions switch and gain (twist: swing) that make it
+AXIS_OPTIONS = {"L1": ("surge", "surge_gain"), "R0": ("twist", "twist_amount"), "R2": ("pitch", "pitch_gain")}
 
 
 def coupled(actions: list[Action], gain: float, follow: str, lo: int, hi: int,
@@ -43,6 +46,75 @@ def coupled(actions: list[Action], gain: float, follow: str, lo: int, hi: int,
     return out
 
 
+def _turning_points(n: Sequence[float]) -> list[int]:
+    """Indexes of the turning points of a position track: both ends and every point where the direction changes (a
+    plateau counts by its first point)."""
+    if len(n) < 2:
+        return list(range(len(n)))
+    flat = [0]  # first index of each run of equal positions
+    for i in range(1, len(n)):
+        if n[i] != n[flat[-1]]:
+            flat.append(i)
+    turns = [flat[0]]
+    for a, b, c in zip(flat, flat[1:], flat[2:]):
+        if (n[b] - n[a]) * (n[c] - n[b]) < 0:
+            turns.append(b)
+    if flat[-1] != turns[-1]:
+        turns.append(flat[-1])
+    return turns
+
+
+def twist(actions: list[Action], amount: float, shallow: float, min_run: int, lo: int, hi: int,
+          rest_spans: Sequence[tuple[float, float]] = (), follow: str = "opposite") -> list[Action]:
+    """The twist axis (R0): one twist back and forth per stroke, on runs of shallow strokes, 50 elsewhere.
+
+    Hand-made scripts twist in bursts (PLAN 2026-11-17: 4-25 s, 3 dev clips) over strokes that stay small: a twist
+    turn at every stroke turn, opposite to the stroke (the stroke at its lowest, the twist at its highest), a fixed
+    swing (20..80 or 30..70) whatever the stroke's size. So: n is the stroke within the output range (lo..hi ->
+    0..100); a half-stroke (turning point to turning point, at most MAX_HALF_MS long, outside the rest spans) is shallow
+    when it moves at most `shallow`; a run of at least `min_run` shallow half-strokes twists: each of its turning
+    points is 50 + amount at a low turn of the stroke and 50 - amount at a high one, the actions between move with the
+    stroke (at the stroke's halfway, the twist's; a plateau holds). Every other action is 50. `shallow` 100 twists on every stroke. `follow` "same" swaps
+    the sides (the twist high at a high turn; one section in the hand-made scripts did that). One action per stroke
+    action at the same time."""
+    if follow not in FOLLOWS:
+        raise ValueError(f"follow must be one of {', '.join(FOLLOWS)}")
+    if not actions:
+        return []
+    span = max(hi - lo, 1)
+    n = [(a.pos - lo) / span * 100 for a in actions]
+    turns = _turning_points(n)
+    resting = [any(s <= a.at < e for s, e in rest_spans) for a in actions]
+    small = [abs(n[j] - n[i]) <= shallow and actions[j].at - actions[i].at <= MAX_HALF_MS
+             and not resting[i] and not resting[j] for i, j in zip(turns, turns[1:])]
+    active = [False] * len(small)
+    k = 0
+    while k < len(small):  # runs of shallow half-strokes
+        e = k
+        while e < len(small) and small[e]:
+            e += 1
+        if e - k >= max(min_run, 1):
+            active[k:e] = [True] * (e - k)
+        k = max(e, k + 1)
+    value = {}  # action index of a twisting turning point -> twist position
+    for h, on in enumerate(active):
+        if on:
+            for i, j in ((turns[h], turns[h + 1]), (turns[h + 1], turns[h])):
+                up = (n[i] < n[j]) == (follow == "opposite")
+                value[i] = NEUTRAL + amount if up else NEUTRAL - amount
+    pos = [float(NEUTRAL)] * len(actions)
+    for h, on in enumerate(active):
+        if not on:
+            continue
+        i, j = turns[h], turns[h + 1]
+        for m in range(i, j + 1):
+            f = (n[m] - n[i]) / (n[j] - n[i]) if n[j] != n[i] else 0.0
+            pos[m] = value[i] + (value[j] - value[i]) * f
+    if turns[-1] in value:  # a plateau at the very end holds too
+        pos[turns[-1]:] = [value[turns[-1]]] * (len(actions) - turns[-1])
+    return [Action(a.at, int(round(min(100, max(0, p))))) for a, p in zip(actions, pos)]
+
+
 def rest_spans(plans: list[ScenePlan]) -> list[tuple[float, float]]:
     """The scenes that hold at the top of the range because nobody is in the picture (start ms, end ms)."""
     return [(p.scene.start_ms, p.scene.end_ms) for p in plans if p.rest]
@@ -55,12 +127,17 @@ def enabled(opts: PipelineOptions) -> list[tuple[str, float]]:
 
 
 def derive_axes(script: Funscript, plans: list[ScenePlan], opts: PipelineOptions) -> dict[str, Funscript]:
-    """The axes that are on, by id (surge before pitch), each with the main script's header; empty when none is."""
+    """The axes that are on, by id (surge, twist, pitch), each with the main script's header; empty when none is."""
     lo, hi = opts.signal.pos_low, opts.signal.pos_high
     spans = rest_spans(plans)
-    return {axis: Funscript(coupled(script.actions, gain, opts.axes_follow, lo, hi, spans), script.inverted,
-                            script.range, dict(script.metadata)).normalized()
-            for axis, gain in enabled(opts)}
+    out = {}
+    for axis, gain in enabled(opts):
+        if axis == "R0":
+            actions = twist(script.actions, gain, opts.twist_shallow, TWIST_MIN_RUN, lo, hi, spans, opts.axes_follow)
+        else:
+            actions = coupled(script.actions, gain, opts.axes_follow, lo, hi, spans)
+        out[axis] = Funscript(actions, script.inverted, script.range, dict(script.metadata)).normalized()
+    return out
 
 
 def axis_path(path: str | Path, axis: str) -> Path:

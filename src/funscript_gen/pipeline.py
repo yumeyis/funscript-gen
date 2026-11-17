@@ -153,10 +153,15 @@ class PipelineOptions:
     # No picture cue (flow, part boxes) followed any axis better than the stroke, and measured by MAE no copy beats
     # leaving the axis at 50 (authors differ in gain, offset and phase), so both are off; the gains are the median
     # slopes of the opposite sections. "same" is 50 + gain * (stroke - 50). PLAN 2026-11-16.
+    # Twist (R0) is no copy: hand-made scripts twist in bursts over runs of shallow strokes, one twist back and forth
+    # per stroke at a fixed swing (axes.twist); off too, for the same reason (PLAN 2026-11-17).
     pitch: bool = False
     pitch_gain: float = 0.5
     surge: bool = False
     surge_gain: float = 0.35
+    twist: bool = False
+    twist_amount: int = 25  # twist swing either side of 50 (hand-made bursts: 20..80, 30..70)
+    twist_shallow: int = 30  # twist on half-strokes moving at most this (0..100 of the output range); 100: every stroke
     axes_follow: str = "opposite"  # "opposite" | "same"
     axes_merged: bool = False  # one file with all axes ("axes" key) instead of one file per axis
     scene_threshold: float = 30.0
