@@ -38,12 +38,14 @@ def debug_data(result: PipelineResult) -> dict:
 def _axis_data(plan) -> dict | None:
     """The scene's initial penis axis for the debug file: tilt (degrees), source ("ai", "boxes" or "penis"),
     confidence, where the line is (top x, y, bottom x, y in 0..1 of the picture; null when not known) and why it does
-    not drive roll ("horizontal", "small" or "")."""
+    not drive roll ("horizontal", "small" or ""); `from_ms` is where the window it was judged from starts when that is
+    later than the scene's start (the penis was not in sight before; null: at the start)."""
     axis = initial_axis(plan)
     if axis is None:
         return None
     return {"tilt": round(axis.tilt, 1), "source": axis.source, "confidence": round(axis.confidence, 2),
-            "line": [round(v, 4) for v in axis.line] if axis.line else None, "unused": axis.reason()}
+            "line": [round(v, 4) for v in axis.line] if axis.line else None, "unused": axis.reason(),
+            "from_ms": round(axis.from_ms) if axis.from_ms is not None else None}
 
 
 def possibly_inverted(result: PipelineResult) -> list[int]:
@@ -102,11 +104,15 @@ def flip_label(plan) -> str:
 
 def tilt_text(plan) -> str:
     """The scene's initial penis axis for the table: the tilt in degrees (positive: the top leans to the right) with
-    its source, and why it does not drive roll when it does not; "-" without one."""
+    its source (and the time it was judged from when the penis was not in sight at the scene's start), and why it does
+    not drive roll when it does not; "-" without one."""
     axis = initial_axis(plan)
     if axis is None:
         return "-"
-    return t(f"report.tilt.{axis.reason() or 'used'}", tilt=format(axis.tilt, "+.0f"), source=t(f"report.tilt_src.{axis.source}"))
+    source = t(f"report.tilt_src.{axis.source}")
+    if axis.from_ms is not None:
+        source = t("report.tilt_from", source=source, at=format(axis.from_ms / 1000, ".1f"))
+    return t(f"report.tilt.{axis.reason() or 'used'}", tilt=format(axis.tilt, "+.0f"), source=source)
 
 
 def scene_rows(result: PipelineResult) -> list[list]:

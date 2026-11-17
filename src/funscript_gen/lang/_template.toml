@@ -352,8 +352,8 @@ name = ""
 # zh-TW: 同時輸出滾轉軸（roll，R1）
 # en: Also write a roll axis (R1)
 "opt.roll.label" = ""
-# zh-TW: 另存成 <影片名>.roll.funscript。開啟時分析會多偵測沒有部位框的鏡頭開頭幾秒，用來找陰莖。和其他由行程推算的軸不同，這軸看畫面：每個鏡頭依陰莖在鏡頭開頭的初始軸（只看陰莖：AI 標的陰莖軸；沒有就用部位偵測的陰莖與陰部框；再沒有就用陰莖框內的動作方向；看不到陰莖就沒有軸）判斷畫面是往左或往右傾斜，整個鏡頭停在對應的位置（頂端往畫面右邊傾為正；傾斜小於 10 度、超過 45 度的水平動作、沒有可用的軸都停在 50）；另外，部位偵測的框顯示陰莖相對於陰部明顯往左右偏移並持續一段時間時，會再疊上這個偏移。傾斜與初始軸的來源可在鏡頭表的「傾斜」欄與預覽的黃線檢查。這軸尚未和人工腳本比對（樣本太少），方向的正負也未驗證，預設關閉。
-# en: Saved as <video>.roll.funscript. With it on, the analysis also detects the first seconds of scenes without part boxes, to find the penis. Unlike the axes derived from the stroke, this one looks at the picture: each scene is judged tilted left or right from the penis's initial axis at the start of the scene (judged from the penis only: the AI's shaft; else the part detection's penis and vulva boxes; else the direction of the motion inside the penis box; no axis where no penis is seen) and holds a matching level over the whole scene (positive: the top leans to the right of the picture; a tilt under 10 degrees, a horizontal stroke (over 45 degrees from vertical) and a scene without a usable axis stay at 50). Where the part detection's boxes also show the penis shifting clearly, and for a while, sideways against the vulva, that shift is added. Check the tilts in the scene table's Tilt column and the yellow line in the preview. The axis has not been compared with hand-made scripts (too few samples) and the sign is unverified, so it is off by default.
+# zh-TW: 另存成 <影片名>.roll.funscript。開啟時分析會多偵測沒有部位框的鏡頭開頭幾秒，開頭看不到陰莖就往後找第一段看得到的時間，用來找陰莖。和其他由行程推算的軸不同，這軸看畫面：每個鏡頭依陰莖第一次出現時的初始軸（開頭看不到陰莖時取第一段看得到的時間；只看陰莖：AI 標的陰莖軸；沒有就用部位偵測的陰莖與陰部框；再沒有就用陰莖框內的動作方向；看不到陰莖就沒有軸）判斷畫面是往左或往右傾斜，整個鏡頭（包含陰莖出現以前）停在對應的位置（頂端往畫面右邊傾為正；傾斜小於 10 度、超過 45 度的水平動作、沒有可用的軸都停在 50）；另外，部位偵測的框顯示陰莖相對於陰部明顯往左右偏移並持續一段時間時，會再疊上這個偏移。傾斜與初始軸的來源可在鏡頭表的「傾斜」欄與預覽的黃線檢查。這軸尚未和人工腳本比對（樣本太少），方向的正負也未驗證，預設關閉。
+# en: Saved as <video>.roll.funscript. With it on, the analysis also detects the first seconds of scenes without part boxes, and looks further into the scene for the first stretch where the penis shows when it is not in sight at the start, to find the penis. Unlike the axes derived from the stroke, this one looks at the picture: each scene is judged tilted left or right from the penis's initial axis when it first shows in the scene (the start of the scene, or the first stretch where it is in sight when it is not there at the start; judged from the penis only: the AI's shaft; else the part detection's penis and vulva boxes; else the direction of the motion inside the penis box; no axis where no penis is seen) and holds a matching level over the whole scene, also the time before the penis shows (positive: the top leans to the right of the picture; a tilt under 10 degrees, a horizontal stroke (over 45 degrees from vertical) and a scene without a usable axis stay at 50). Where the part detection's boxes also show the penis shifting clearly, and for a while, sideways against the vulva, that shift is added. Check the tilts in the scene table's Tilt column and the yellow line in the preview. The axis has not been compared with hand-made scripts (too few samples) and the sign is unverified, so it is off by default.
 "opt.roll.info" = ""
 # zh-TW: 滾轉軸倍率（偏移一個行程長度動幾點）
 # en: Roll gain (points per stroke length of shift)
@@ -693,8 +693,8 @@ name = ""
 # zh-TW: （<k>[</k><k>]</k>）
 # en: (<k>[</k><k>]</k>)
 "preview.rate_keys" = ""
-# zh-TW: 在影片上畫出這個鏡頭分析動作的區域：實線是目前用的，虛線是混合模式的另一個區域；黃線畫在陰莖上，是陰莖的初始軸（頂端往右傾為正），虛線表示傾斜太小或是水平動作，不用於滾轉軸
-# en: Draw the region in which this scene's motion was analysed over the video: solid is the one in use, dashed is the hybrid mode's other region. The yellow line is drawn on the penis: its initial axis (positive: its top leans to the right); dashed means the tilt is too small or the stroke is horizontal, so it does not drive the roll axis
+# zh-TW: 在影片上畫出這個鏡頭分析動作的區域：實線是目前用的，虛線是混合模式的另一個區域；黃線畫在陰莖上，是陰莖的初始軸（頂端往右傾為正；開頭看不到陰莖的鏡頭從陰莖出現的時間起才畫），虛線表示傾斜太小或是水平動作，不用於滾轉軸
+# en: Draw the region in which this scene's motion was analysed over the video: solid is the one in use, dashed is the hybrid mode's other region. The yellow line is drawn on the penis: its initial axis (positive: its top leans to the right; for a scene where the penis is not in sight at the start, from the time it shows); dashed means the tilt is too small or the stroke is horizontal, so it does not drive the roll axis
 "preview.roi_title" = ""
 # zh-TW: 分析區域（<k>R</k>）
 # en: Analysis region (<k>R</k>)
@@ -786,6 +786,9 @@ name = ""
 # zh-TW: 陰莖動作
 # en: penis motion
 "preview.js.tilt_penis" = ""
+# zh-TW: {source}，{at} s 起
+# en: {source}, from {at} s
+"preview.js.tilt_from" = ""
 # zh-TW: （參考 {n}）
 # en:  (reference {n})
 "preview.js.reference" = ""
@@ -1147,6 +1150,9 @@ name = ""
 # zh-TW: 陰莖動作
 # en: penis motion
 "report.tilt_src.penis" = ""
+# zh-TW: {source}，{at} s 起
+# en: {source}, from {at} s
+"report.tilt_from" = ""
 
 # --- web ---
 # zh-TW: ℹ️ 鏡頭 {scenes} 的高低方向沒有任何證據可判斷（驗證中這類鏡頭約一半是反的），預覽中以底色標示；建議優先檢查，相反的話按「反轉」

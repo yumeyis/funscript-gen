@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-17 — 陰莖開頭看不到時，初始軸改用第一段看得到的時間（commit: `Take the roll axis from the first stretch where the penis shows`）
+- 目的：使用者要求鏡頭開頭看不到陰莖時，改用第一段看得到的時間來判斷初始軸。
+- 修改：`roll.first_window` 找第一個陰莖看得到至少 2 秒的 6 秒視窗（開頭符合就是開頭），三個框來源共用；開 `--roll` 時分析（`PartScan._detect_head`）開頭 6 秒沒有視窗就以 1 fps 往後掃（最遠 30 秒、最多 3 個視窗）再偵測；軸仍套用整個鏡頭（含陰莖出現以前），起點記在 `InitialAxis.from_ms`，鏡頭表「N s 起」、除錯 JSON、播放器的線從那時起才畫；`VideoAnalysis.roll_boxes` 改成版本數（舊的開頭 6 秒分析不再服務 `--roll`，Web UI 會重新分析，舊檔仍可載入）；語言包、文件同步。
+- 驗證：`uv run pytest` 通過；主軸逐點相同（dev3 replay 47 個檔案；含 `--roll` 的完整跑 D01、A04、AU03 × 2 設定 6／6）。有軸的鏡頭 164 → 183、沒有軸 323 → 304（487 個鏡頭，`user`；`default` 167 → 189），其中 17 個來自較晚的視窗，清楚傾斜 37 → 39；額外偵測 309 個鏡頭 216 秒（本機 CPU，快取後 2 秒）。傾斜的正負與準確度未驗證。
+
 ## 2026-11-17 — 側傾軸的初始軸只看陰莖（commit: `Judge the roll tilt from the penis only`）
 - 目的：使用者回饋「用區域框判斷不準」，初始軸改成只用陰莖判斷，拿掉動作區域光流的來源。
 - 修改：`roll.py` 的來源改為 AI 標的陰莖軸 → 陰莖與陰部的框 → 陰莖框內的光流方向（圖樣要覆蓋框、方向一致），沒有陰莖就沒有軸；開 `--roll` 時分析對沒有部位框的有行程鏡頭另外偵測開頭 6 秒（`roll_parts`，與方向檢查用的 `parts_found` 分開，有快取）；AI 的陰莖軸兩個點存進分析（`shaft`），播放器的黃線改畫在陰莖上（`axis.line`）；來源標籤、鏡頭表、除錯 JSON、語言包、文件同步。

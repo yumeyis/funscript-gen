@@ -156,7 +156,7 @@ def test_scene_regions_carry_the_initial_axis_of_the_scene_and_where_the_penis_i
 
 def test_the_player_draws_the_axis_line_from_the_data_not_from_the_region():
     doc = player_html("/media/abc", Funscript([Action(0, 0)]))
-    assert "axisEnds" not in doc and "ax.line" in doc and "if (ax && ax.line)" in doc
+    assert "axisEnds" not in doc and "ax.line" in doc and "if (ax && ax.line &&" in doc
     assert "if (!video.videoWidth || !shown.length) return" not in doc  # a scene with no region box still shows its line
 
 

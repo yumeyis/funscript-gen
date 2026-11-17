@@ -227,8 +227,9 @@ class ScenePlan:
     pick_pattern: np.ndarray | None = None
     pick_margin: float | None = None
     parts_found: tuple | None = None  # (times, boxes, frame size) at part_fps; None: no penis, or not detected
-    # The same for the first seconds of a scene that has no parts_found, detected for the roll axis only (roll.py's
-    # initial axis; analysed with roll on, collect_roll_parts). Kept apart: the direction checks never see it.
+    # The same for a scene that has no parts_found, detected for the roll axis only (roll.py's initial axis; analysed
+    # with roll on, collect_roll_parts): the first seconds and, when the penis is not in sight there, the first
+    # stretch where it is. Kept apart: the direction checks never see it.
     roll_parts: tuple | None = None
     base_note: str = ""
     pick_note: str = ""
@@ -262,7 +263,8 @@ class VideoAnalysis:
     flow_device: str | None = None  # "CPU", or "OpenCL: <GPU>" (None: no optical flow)
     ai_notice: str | None = None  # the AI was asked for but unreachable, so the run went without it (text of that time)
     sha256: str = ""  # of the video file (fileid.file_hash); "": saved by an older version
-    roll_boxes: bool = False  # the scenes without part boxes were detected for the roll axis (ScenePlan.roll_parts)
+    roll_boxes: int = 0  # how the scenes without part boxes were detected for the roll axis (ScenePlan.roll_parts): 0 not,
+    # 1 the first seconds only (a bool True in older analyses), ROLL_BOXES_VERSION the first stretch with a penis
 
     def same_video(self, video: str | Path) -> bool:
         """Whether `video` is the file this analysis was made from: the same content wherever it lies now. An
@@ -280,9 +282,9 @@ class VideoAnalysis:
     def serves(self, video: str | Path, key: dict, roll: bool = False) -> bool:
         """Whether rendering this analysis gives what a full run of `video` with settings `key` would. Without the
         part check, an analysis with part detection still serves (its boxes are just not used). With `roll` (the roll
-        axis is wanted) it must also hold the boxes the roll axis's initial axis needs (`roll_boxes`); an analysis
-        made with roll serves a run without it."""
-        if not self.same_video(video) or (roll and not self.roll_boxes):
+        axis is wanted) it must also hold the boxes the roll axis's initial axis needs (`roll_boxes` current); an
+        analysis made with roll serves a run without it."""
+        if not self.same_video(video) or (roll and self.roll_boxes < ROLL_BOXES_VERSION):
             return False
         from funscript_gen.options import BY_NAME
 
@@ -292,6 +294,8 @@ class VideoAnalysis:
             mine["part_sign"] = False
         return mine == dict(key)
 
+
+ROLL_BOXES_VERSION = 2  # VideoAnalysis.roll_boxes of an analysis whose roll boxes look for the first stretch with a penis
 
 ANALYSIS_FORMAT = 1  # bump when VideoAnalysis or ScenePlan change so that old saved analyses no longer fit
 
@@ -870,19 +874,59 @@ class PartScan:
                                   conf=o.part_conf, stop=self.stop, pool=self.pieces)
 
     def start_head(self, scene: Scene) -> Future:
-        """Queue the detection of the scene's first roll.DEFAULT_PARAMS.init_s seconds (the roll axis's boxes)."""
+        """Queue the detection of the scene's roll boxes (_detect_head)."""
         assert self.pool is not None
         return self.pool.submit(self._detect_head, scene)
 
     def _detect_head(self, scene: Scene):
+        """The boxes the roll axis's initial axis is judged from (roll.first_window): the scene's first
+        roll.DEFAULT_PARAMS.init_s seconds at part_fps; when the penis does not show there (not for init_min_s), the
+        scene is scanned forward at part_scan_fps, up to scan_s from its start, for the first sighting of one, and the
+        init_s seconds from there are detected at part_fps (at most max_windows times: a sighting can be a false
+        one), until a window has the penis. When a penis is in sight at the end of what was detected, the next init_s
+        seconds follow at part_fps instead of a scan. A window that reaches past what was detected is completed to its
+        full length. Every span goes through the disk cache (the first seconds are the spans an analysis detected
+        before this looked further, so they are not detected twice). The boxes of all the spans, in time order; None
+        when nothing was detected."""
         from funscript_gen import roll
         from funscript_gen.tracking.parts import cached_detect_span
 
-        o = self.opts
-        end = min(scene.end_ms, scene.start_ms + roll.DEFAULT_PARAMS.init_s * 1000.0)
-        found = cached_detect_span(self.detector, self.video, scene.start_ms, end, o.part_fps, conf=o.part_conf,
-                                   stop=self.stop, pool=self.pieces)
-        return None if self.stop.is_set() or not found[0] else found
+        o, p = self.opts, roll.DEFAULT_PARAMS
+        sample = 1000.0 / o.part_fps
+
+        def detect(a: float, b: float, fps: float = o.part_fps):
+            return cached_detect_span(self.detector, self.video, a, b, fps, conf=o.part_conf, stop=self.stop,
+                                      pool=self.pieces)
+
+        cursor = min(scene.end_ms, scene.start_ms + p.init_s * 1000.0)  # detected at part_fps up to here
+        times, boxes, size = detect(scene.start_ms, cursor)
+        sparse, tries = None, 0
+        while not self.stop.is_set():
+            window = roll.first_window((times, boxes, size), p)
+            reach = min(scene.end_ms, scene.start_ms + p.scan_s * 1000.0)
+            if window is not None:
+                if window[1] - cursor <= sample or cursor >= scene.end_ms:
+                    break  # complete
+                a, b = cursor, min(scene.end_ms, window[1])
+            else:
+                if tries >= p.max_windows or cursor >= reach:
+                    break
+                tries += 1
+                if any(x[1] == "penis" for f, t in zip(boxes, times) if t >= cursor - 1000.0 for x in f):
+                    a = cursor  # the penis is showing right at the end: it goes on
+                    b = min(scene.end_ms, a + p.init_s * 1000.0)
+                else:
+                    if sparse is None:
+                        sparse = detect(cursor, reach, o.part_scan_fps)
+                    seen = [t for t, f in zip(sparse[0], sparse[1]) if t >= cursor and any(x[1] == "penis" for x in f)]
+                    if not seen:
+                        break
+                    a = max(cursor, seen[0] - 1000.0 / o.part_scan_fps)  # the sample before did not see it
+                    b = min(scene.end_ms, a + p.init_s * 1000.0 + 1000.0 / o.part_scan_fps)  # so it began after a
+            more = detect(a, b)
+            times, boxes, size = times + more[0], boxes + more[1], size if size[0] else more[2]
+            cursor = b
+        return None if self.stop.is_set() or not times else (times, boxes, size)
 
     def close(self) -> None:
         self.stop.set()
@@ -937,8 +981,8 @@ def roll_todo(plans: list[ScenePlan]) -> list[ScenePlan]:
 
 
 def collect_roll_parts(plans: list[ScenePlan], scan: PartScan, tick: Callable[[float], None] | None = None) -> None:
-    """The boxes of the first seconds of the scenes in `roll_todo`, into `roll_parts` (the roll axis's initial axis,
-    see ScenePlan.roll_parts). Detection is cached like the part check's. `tick(share)` reports progress and may
+    """The boxes of the scenes in `roll_todo`, into `roll_parts` (the roll axis's initial axis, see ScenePlan.roll_parts):
+    their first seconds, or where the penis first shows when it is not in sight at the start (PartScan._detect_head). Detection is cached like the part check's. `tick(share)` reports progress and may
     raise to cancel. Nothing when the detector could not be loaded."""
     todo = roll_todo(plans)
     if scan.error is not None or scan.pool is None:
@@ -1019,7 +1063,7 @@ def analyze_video(video: str | Path, opts: PipelineOptions | None = None, progre
     # With roll on the scan is there for its first seconds too: those are only detected once the scenes are known.
     parts = PartScan(scenes, video, opts, defer=opts.use_ai or not opts.part_sign) \
         if opts.part_sign or opts.roll else None
-    roll_boxes = False
+    roll_boxes = 0
     try:
         plans = _analyze(video, opts, report, scenes, flow_gpu, parts)
         n_check = len(part_todo(plans)) if opts.part_sign else 0
@@ -1031,7 +1075,7 @@ def analyze_video(video: str | Path, opts: PipelineOptions | None = None, progre
             if not opts.part_sign:
                 device, error = parts.device, parts.error
             collect_roll_parts(plans, parts, lambda share: report("parts", (n_check + share * n_roll) / total))
-            roll_boxes = parts.error is None
+            roll_boxes = ROLL_BOXES_VERSION if parts.error is None else 0
     finally:
         if parts is not None:
             parts.close()  # cancelled or failed: stop detecting

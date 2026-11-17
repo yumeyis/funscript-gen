@@ -97,7 +97,7 @@ def available(plan, params) -> dict:
     parts = plan.parts_found or plan.roll_parts
     if (f := roll.boxes_axis(parts, params)) is not None:
         both["boxes"] = roll.tilt_of(f[0])
-    if (at := roll.penis_box(parts, params, params.init_min_s)) is not None \
+    if (at := roll.penis_box(parts, params)) is not None \
             and (f := roll.penis_pattern_axis(plan.sign_pattern, *at, params)) is not None:
         both["penis"] = roll.tilt_of(f[0])
     return both
@@ -112,6 +112,7 @@ def report(label: str, rows: list, params, seen: dict) -> None:
     clear = collections.Counter()
     pair: dict[tuple[str, str], list[float]] = collections.defaultdict(list)
     clear_s = 0.0
+    later = collections.Counter()  # scenes whose axis comes from a window later than the scene's start, by source
     total_s = sum(dur for _, _, dur in rows)
     n_total = len(rows)
     for _, p, dur in rows:
@@ -128,6 +129,9 @@ def report(label: str, rows: list, params, seen: dict) -> None:
         n_scenes[axis.source] += 1
         seconds[axis.source] += dur
         tilts[axis.source].append(axis.tilt)
+        if axis.from_ms is not None:
+            later[axis.source] += 1
+            later["clear"] += not axis.reason(params)
         why = axis.reason(params) or "clear"
         clear[(axis.source, why)] += 1
         if why == "clear":
@@ -150,6 +154,8 @@ def report(label: str, rows: list, params, seen: dict) -> None:
     for (a, b), diffs in pair.items():
         print(f"{a} vs {b}: {len(diffs)} scenes have both, median difference {np.median(diffs):.1f} deg, "
               f"within 15 deg in {np.mean(np.array(diffs) <= 15):.0%}")
+    print(f"axis from a later window (the penis was not in sight at the start): {sum(later[s] for s in roll.SOURCES)} scenes "
+          f"({', '.join(f'{s} {later[s]}' for s in roll.SOURCES)}), {later['clear']} of them with a clear tilt")
     print(f"scenes with a clear tilt (drive roll): {sum(v for (s, w), v in clear.items() if w == 'clear')} "
           f"of {n_total} ({clear_s:.0f} s, {clear_s / max(total_s, 1):.1%} of the time)")
 

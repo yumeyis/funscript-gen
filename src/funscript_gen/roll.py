@@ -25,19 +25,24 @@ stroke is vertical; the axis is turned so its perpendicular points right, downwa
 That sign is not checked against hand-made scripts (they hold too few roll moves with part boxes in view), and the
 whole axis is only as right as the part boxes.
 
-Initial axis and tilt. The axis is the line of the penis in the picture at the start of the scene, as an angle (a line,
-so base and tip do not matter), judged from the penis only (never from the action region: PLAN 2026-11-17, the user
-found the region's motion inaccurate), from the first of these that is usable: the AI's shaft (`ScenePlan.shaft`, base
-to tip in the first frame, at least `min_shaft_px` long); the part boxes of the scene's first `init_s` seconds with
-both the penis and the vulva (the stroke axis of the penis-to-vulva vector, or when there is no clear stroke the
-direction of its mean, the penis against the vulva); the penis box alone (its median over those seconds) together with
-the flow pattern the analysis saved (`ScenePlan.sign_pattern`): the orientation tensor of the pattern's vectors in the
-cells inside the box, so opposite directions do not cancel, only where the motion is clearly along one line
-(`min_coherence`) and the pattern covers the box (`min_box_cover`, at least `min_box_cells` cells). That is the motion
-of the penis itself, over the whole scene (the analysis keeps no per-time pattern). The box's own shape is never used:
-it cannot tell "/" from "\\". The boxes come from `ScenePlan.parts_found`, or, for a scene that has none, from
-`ScenePlan.roll_parts` (the first seconds, detected when roll is on; pipeline.collect_roll_parts). A scene without a
-penis has no axis. The tilt is the line's angle from the picture's vertical in
+Initial axis and tilt. The axis is the line of the penis in the picture when it first shows in the scene, as an angle
+(a line, so base and tip do not matter), judged from the penis only (never from the action region: PLAN 2026-11-17, the
+user found the region's motion inaccurate), from the first of these that is usable: the AI's shaft (`ScenePlan.shaft`,
+base to tip in the first frame, at least `min_shaft_px` long); the part boxes of the scene's window with both the
+penis and the vulva (the stroke axis of the penis-to-vulva vector, or when there is no clear stroke the direction of its
+mean, the penis against the vulva); the penis box alone (its median over the window) together with the flow pattern the
+analysis saved (`ScenePlan.sign_pattern`): the orientation tensor of the pattern's vectors in the cells inside the
+box, so opposite directions do not cancel, only where the motion is clearly along one line (`min_coherence`) and the
+pattern covers the box (`min_box_cover`, at least `min_box_cells` cells). That is the motion of the penis itself, over
+the whole scene (the analysis keeps no per-time pattern). The box's own shape is never used: it cannot tell "/" from
+"\\". The window (first_window) is the first `init_s` seconds of the scene when the penis shows for `init_min_s` of
+them; when it does not (the scene opens on something else), the first `init_s` seconds from where it does, searched
+forward through the scene; one window for all the box sources. The boxes come from `ScenePlan.parts_found`, or, for a
+scene that has none, from `ScenePlan.roll_parts` (detected when roll is on, looking forward from the start of the scene
+until the penis shows; pipeline.collect_roll_parts). A scene without a penis has no axis. The level the axis gives
+still holds over the whole scene, also the time before the window (the tilt is a property of the scene, not of the
+moment); the window's start is kept in the InitialAxis (`from_ms`) and shown when it is `late_s` or more after the
+scene's start. The tilt is the line's angle from the picture's vertical in
 degrees, positive when its top leans to the right of the picture ("/"), negative for "\\" (-90..90]. The tilt drives roll
 only for a vertical-ish scene: a line more than `max_tilt` from vertical is a horizontal stroke (no roll), and a tilt
 under `min_tilt` is not clear (50). Otherwise the scene's level is 50 + gain per degree of tilt (at most `max_swing`
@@ -84,8 +89,11 @@ class RollParams:
     step_ms: int = 250  # one point this often inside a stretch (the offset is slow)
     # the initial axis and the tilt
     min_shaft_px: float = 20.0  # the AI's shaft must be this long (pixels of the video; the frame size is not saved)
-    init_s: float = 6.0  # the part boxes of the scene's first this-many seconds give the axis
-    init_min_s: float = 2.0  # ... where both boxes show for at least this long
+    init_s: float = 6.0  # the part boxes of this many seconds give the axis: the first window of this length in the scene
+    init_min_s: float = 2.0  # ... in which the penis shows for at least this long (first_window), both boxes for the boxes source
+    late_s: float = 1.0  # a window that starts this long after the scene's start is "from a later time" (shown, drawn from there)
+    scan_s: float = 30.0  # how far into a scene the detection for roll (pipeline.collect_roll_parts) looks for the penis
+    max_windows: int = 3  # ... and how many windows after the first seconds it detects at most, one per sighting
     min_offset: float = 0.02  # frame diagonals: the mean penis-to-vulva vector must be this long to give an axis
     min_consistency: float = 0.8  # ... and point one way (|mean| / mean |v|)
     min_coherence: float = 0.6  # the flow pattern: (l1 - l2) / (l1 + l2) of its orientation tensor
@@ -282,12 +290,15 @@ class InitialAxis:
     """A scene's initial penis axis: the line's tilt from the picture's vertical (degrees in (-90, 90], positive when
     its top leans to the right), where it came from (SOURCES), how sure that source was (0..1) and where the line is
     (`line`: the top point's x and y, the bottom point's x and y, in 0..1 of the picture; the AI's shaft points, else
-    through the median penis box's centre, 0.8 of the box's longer side long; None when not known)."""
+    through the median penis box's centre, 0.8 of the box's longer side long; None when not known) and `from_ms`: the
+    video time (ms) where the window the line was judged from starts, when that is `late_s` or more after the scene's
+    start (the penis was not in sight before it); None when it is at the start, and for the AI's shaft (the first frame)."""
 
     tilt: float
     source: str
     confidence: float
     line: tuple[float, float, float, float] | None = None
+    from_ms: float | None = None
 
     def reason(self, p: RollParams = DEFAULT_PARAMS) -> str:
         """"" when the tilt drives roll, else why not: "horizontal" or "small"."""
@@ -319,21 +330,42 @@ def pattern_axis(pattern: np.ndarray, p: RollParams = DEFAULT_PARAMS) -> tuple[n
     return (vectors[:, 1], coherence) if coherence >= p.min_coherence else None
 
 
-def penis_box(parts: tuple | None, p: RollParams = DEFAULT_PARAMS, min_s: float = 0.0,
+def first_window(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> tuple[float, float] | None:
+    """(start ms, end ms) of the first window of init_s seconds of a scene's part detection (times, boxes, frame size)
+    in which a penis box shows for at least init_min_s seconds: the window from the first sample's time if it does,
+    else from the first sample with a penis, then each later one, until one does. The window ends init_s after its
+    start, whatever has been detected (the end may be past the last sample). None when there is no such window."""
+    if not parts:
+        return None
+    times, boxes, _ = parts
+    if len(times) < 1 or not boxes:
+        return None
+    t = np.asarray(times, float)
+    has = np.array([any(b[1] == "penis" for b in f) for f in boxes])
+    fps = 1000.0 / max(float(np.median(np.diff(t))), 1e-6) if len(t) > 1 else 1.0
+    need = max(1.0, p.init_min_s * fps)
+    reach = p.init_s * 1000.0
+    for start in [t[0], *t[has]]:
+        if has[(t >= start) & (t <= start + reach)].sum() >= need:
+            return float(start), float(start + reach)
+    return None
+
+
+def penis_box(parts: tuple | None, p: RollParams = DEFAULT_PARAMS, window: tuple[float, float] | None = None,
               ) -> tuple[tuple[float, float, float, float], tuple[int, int]] | None:
-    """(box, frame size) of the penis in the first init_s seconds of a scene's part detection: the median of each
-    frame's most confident penis box (x1, y1, x2, y2 in frame pixels), from at least `min_s` seconds of frames with a
-    penis (at least one frame); None without."""
+    """(box, frame size) of the penis in a scene's part detection over `window` (default: first_window): the median
+    of each frame's most confident penis box (x1, y1, x2, y2 in frame pixels); None without a window or a box."""
     if not parts:
         return None
     times, boxes, size = parts
     if len(times) < 1 or not boxes or not size[0] or not size[1]:
         return None
-    t = np.asarray(times, float)
-    fps = 1000.0 / max(float(np.median(np.diff(t))), 1e-6) if len(t) > 1 else 1.0
+    window = window or first_window(parts, p)
+    if window is None:
+        return None
     found = [max((b for b in f if b[1] == "penis"), key=lambda b: b[2])[0]
-             for f, ti in zip(boxes, t) if ti <= t[0] + p.init_s * 1000.0 and any(b[1] == "penis" for b in f)]
-    if len(found) < max(1, min_s * fps):
+             for f, ti in zip(boxes, times) if window[0] <= ti <= window[1] and any(b[1] == "penis" for b in f)]
+    if not found:
         return None
     return tuple(float(v) for v in np.median(np.asarray(found, float), axis=0)), (int(size[0]), int(size[1]))
 
@@ -373,9 +405,10 @@ def penis_pattern_axis(pattern: np.ndarray | None, box: tuple[float, float, floa
     return pattern_axis(vectors, p)
 
 
-def boxes_axis(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> tuple[np.ndarray, float] | None:
-    """(axis, confidence) of the penis-to-vulva vector over the first init_s seconds of a scene's part detection
-    (`ScenePlan.parts_found` or `roll_parts`), from the samples with both boxes (at least init_min_s of them). The axis
+def boxes_axis(parts: tuple | None, p: RollParams = DEFAULT_PARAMS, window: tuple[float, float] | None = None,
+               ) -> tuple[np.ndarray, float] | None:
+    """(axis, confidence) of the penis-to-vulva vector over `window` (default: first_window) of a scene's part
+    detection (`ScenePlan.parts_found` or `roll_parts`), from the samples with both boxes (at least init_min_s of them). The axis
     is the stroke's (the principal direction of the vector without its linear trend, when it explains at least
     min_axis_ratio of the variance over a stroke of min_stroke; the confidence is that share); else the direction of
     the mean vector when it is min_offset long and points one way (min_consistency; the confidence is that
@@ -385,10 +418,13 @@ def boxes_axis(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> tuple[np.
     times, boxes, size = parts
     if len(times) < 3 or not boxes:
         return None
+    window = window or first_window(parts, p)
+    if window is None:
+        return None
     t = np.asarray(times, float)
     pen, pus = centres(boxes, size)
     vec = pen - pus
-    ok = ~np.isnan(vec).any(axis=1) & (t <= t[0] + p.init_s * 1000.0)
+    ok = ~np.isnan(vec).any(axis=1) & (t >= window[0]) & (t <= window[1])
     fps = 1000.0 / max(float(np.median(np.diff(t))), 1e-6)
     if ok.sum() < max(3, p.init_min_s * fps):
         return None
@@ -422,13 +458,17 @@ def initial_axis(plan: Any, p: RollParams = DEFAULT_PARAMS) -> InitialAxis | Non
             line = (bx, by, tx, ty) if by <= ty else (tx, ty, bx, by)
         return InitialAxis(tilt_of(d), "ai", 1.0, line)
     parts = plan.parts_found or plan.roll_parts
-    if (found := boxes_axis(parts, p)) is not None:
-        tilt, at = tilt_of(found[0]), penis_box(parts, p)
-        return InitialAxis(tilt, "boxes", float(found[1]), box_line(*at, tilt) if at else None)
-    if (at := penis_box(parts, p, p.init_min_s)) is not None and \
+    window = first_window(parts, p)
+    if window is None:
+        return None
+    late = window[0] if window[0] - plan.scene.start_ms >= p.late_s * 1000.0 else None
+    if (found := boxes_axis(parts, p, window)) is not None:
+        tilt, at = tilt_of(found[0]), penis_box(parts, p, window)
+        return InitialAxis(tilt, "boxes", float(found[1]), box_line(*at, tilt) if at else None, late)
+    if (at := penis_box(parts, p, window)) is not None and \
             (found := penis_pattern_axis(plan.sign_pattern, *at, p)) is not None:
         tilt = tilt_of(found[0])
-        return InitialAxis(tilt, "penis", float(found[1]), box_line(*at, tilt))
+        return InitialAxis(tilt, "penis", float(found[1]), box_line(*at, tilt), late)
     return None
 
 

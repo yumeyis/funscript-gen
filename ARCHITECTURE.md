@@ -106,7 +106,7 @@ flowchart TB
         PCA -.-> HYB
     end
 
-    PT["<b>部位框</b>（--part-sign，預設開）<br/>動漫偵測模型 anime_censor_detection（onnxruntime）<br/>先低幀率掃描，有主動部位的鏡頭再細偵測；切成 5 秒小段平行偵測；結果快取<br/>開 --roll 時，沒有部位框的有行程鏡頭再偵測開頭 6 秒（只給側傾軸的初始軸用，另存在 roll_parts，不進方向檢查）<br/>GPU 版 onnxruntime（DirectML／CUDA）時用 GPU（--part-compute）"]:::hwOpt
+    PT["<b>部位框</b>（--part-sign，預設開）<br/>動漫偵測模型 anime_censor_detection（onnxruntime）<br/>先低幀率掃描，有主動部位的鏡頭再細偵測；切成 5 秒小段平行偵測；結果快取<br/>開 --roll 時，沒有部位框的有行程鏡頭再偵測開頭 6 秒，開頭看不到陰莖就以 1 fps 往後掃（最遠 30 秒）找第一次看到陰莖的時間，再偵測從那裡起的 6 秒（只給側傾軸的初始軸用，另存在 roll_parts，不進方向檢查）<br/>GPU 版 onnxruntime（DirectML／CUDA）時用 GPU（--part-compute）"]:::hwOpt
     AU["<b>聲音起點包絡線</b><br/>PyAV 解碼聲音 → 頻譜通量（scipy）<br/>一律計算（4 分鐘約 0.4 秒）"]:::cpu
 
     VA[("<b>分析結果</b> VideoAnalysis<br/>每個鏡頭：AI 的回答（含陰莖軸的兩個點）、位移、候選區域的位移、部位框<br/>整支：聲音包絡線")]:::data
@@ -180,7 +180,7 @@ flowchart TB
 
     FIN["<b>整支輸出</b><br/>手動反轉（--flip-scenes、--invert、Web UI 的「反轉」）<br/>鏡頭切換處接不上節奏時複製一次前一個行程（--bridge，預設開）<br/>沒有人的鏡頭停在最高點 → 行程範圍截斷<br/>→ 限速（--max-speed 500）→ 停頓保持（--hold，預設關）"]:::cpu
 
-    AXES["<b>其他軸</b>（--pitch／--surge／--twist／--roll，預設關）<br/>俯仰 R2、前後 L1：50 − 倍率 × 行程（--axes-follow same 時為同向）<br/>扭轉 R0：連續 ≥ 4 個不超過 --twist-shallow 的半行程，每個轉折點 50 ± --twist-amount（低點 +、高點 −），其他 50<br/>側傾 R1：每個鏡頭取陰莖的初始軸（只看陰莖：AI 標的軸 → 陰莖與陰部的框 → 陰莖框內的光流方向，第一個可用的；沒有陰莖就沒有軸），傾斜（與垂直線的夾角，頂端往右為正）夠清楚（10–45 度）時整個鏡頭停在 50 + 倍率 × 傾斜（鏡頭交界漸變），否則 50；再疊上部位框顯示陰莖相對陰部沿行程垂直方向偏移夠大夠久的段落<br/>沒有人的鏡頭為 50；其他軸只讀完成的腳本，所以手動編輯與反轉會帶過去<br/>寫成 &lt;名稱&gt;.pitch.funscript 等，或 --axes-merged 寫進同一個檔案；Web UI 同時提供兩種（合併檔放 merged/ 資料夾、檔名與主檔相同）"]:::cpuOpt
+    AXES["<b>其他軸</b>（--pitch／--surge／--twist／--roll，預設關）<br/>俯仰 R2、前後 L1：50 − 倍率 × 行程（--axes-follow same 時為同向）<br/>扭轉 R0：連續 ≥ 4 個不超過 --twist-shallow 的半行程，每個轉折點 50 ± --twist-amount（低點 +、高點 −），其他 50<br/>側傾 R1：每個鏡頭取陰莖的初始軸（只看陰莖：AI 標的軸 → 陰莖與陰部的框 → 陰莖框內的光流方向，第一個可用的；框取鏡頭開頭 6 秒，開頭看不到陰莖時取第一段看得到的 6 秒；沒有陰莖就沒有軸），傾斜（與垂直線的夾角，頂端往右為正）夠清楚（10–45 度）時整個鏡頭（含陰莖出現以前）停在 50 + 倍率 × 傾斜（鏡頭交界漸變），否則 50；再疊上部位框顯示陰莖相對陰部沿行程垂直方向偏移夠大夠久的段落<br/>沒有人的鏡頭為 50；其他軸只讀完成的腳本，所以手動編輯與反轉會帶過去<br/>寫成 &lt;名稱&gt;.pitch.funscript 等，或 --axes-merged 寫進同一個檔案；Web UI 同時提供兩種（合併檔放 merged/ 資料夾、檔名與主檔相同）"]:::cpuOpt
     OUT[/".funscript<br/>metadata 記錄版本、程式碼雜湊、AI 模型與全部設定"/]:::data
     DBG[/"--debug：.debug.json、.debug.png<br/>Web UI：訊號圖、鏡頭表、預覽播放器"/]:::data
 

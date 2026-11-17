@@ -142,11 +142,15 @@ def _report(result: PipelineResult, opts, output: Path, debug: bool) -> None:
                         for s in scene_stretches(p.parts_found))
             console.print(f"  roll (R1) measured from the picture, 50 where nothing is clear: {clear:.1f} s with a clear sideways "
                           "shift" + ("" if derived else f" ({gains}): {where}"))
-            if result.analysis is not None and not result.analysis.roll_boxes:
-                console.print("[yellow]  this analysis was made without --roll: scenes without part boxes have no tilt "
-                              "(analyse the video again with --roll for the penis in every scene)[/]")
+            from funscript_gen.pipeline import ROLL_BOXES_VERSION
+
+            if result.analysis is not None and result.analysis.roll_boxes < ROLL_BOXES_VERSION:
+                how = "without --roll" if not result.analysis.roll_boxes else "with an older --roll (only the first seconds of a scene)"
+                console.print(f"[yellow]  this analysis was made {how}: scenes without part boxes have no tilt, or one from "
+                              "the start only (analyse the video again with --roll for the penis wherever it shows)[/]")
             axes_found = [(p.scene.index, initial_axis(p)) for p in result.plans]
-            tilted = [f"{i} {a.tilt:+.0f} deg ({a.source})" for i, a in axes_found if a is not None and not a.reason()]
+            tilted = [f"{i} {a.tilt:+.0f} deg ({a.source}" + (f", from {a.from_ms / 1000:.1f} s" if a.from_ms is not None else "") + ")"
+                      for i, a in axes_found if a is not None and not a.reason()]
             console.print(f"  initial penis axis found in {sum(a is not None for _, a in axes_found)} of {len(result.plans)} "
                           f"scenes, tilted (roll) in {len(tilted)}" + (": " + ", ".join(tilted) if tilted else ""))
     if result.ai_notice:

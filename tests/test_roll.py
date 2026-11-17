@@ -600,9 +600,224 @@ def test_the_head_of_a_scene_without_boxes_is_detected_for_roll_apart_from_the_d
     assert plans[0].roll_parts is None  # it has the part check's boxes already
     start, end = plans[1].roll_parts[0][0], plans[1].roll_parts[0][-1]
     assert start == 10_000.0 and end < 16_000.0 and len(plans[1].roll_parts[0]) == 60  # the first 6 s at part_fps
-    assert [c for c in calls[before:] if c[2] != 10.0] == []
+    # scene 1 shows the penis at once; scene 2 never does, so it alone is scanned at 1 fps for a later sighting
+    assert [c[:2] for c in calls[before:] if c[2] != 10.0] == [(26_000.0, 28_000.0)]
     assert plans[1].roll_parts[1][0][0][1] == "penis" and not any(plans[2].roll_parts[1])
-    assert roll.penis_box(plans[1].roll_parts, min_s=2.0) is not None and roll.penis_box(plans[2].roll_parts) is None
+    assert roll.penis_box(plans[1].roll_parts) is not None and roll.penis_box(plans[2].roll_parts) is None
+
+
+def _blinking(spans, seconds: float = 40.0, fps: float = FPS, axis=(0.0, 1.0), with_vulva: bool = True, half_w: float = 30.0):
+    """(times, boxes, size) of a scene whose penis shows only inside `spans` ((from s, to s) pairs): the penis stroking
+    along `axis` (and the vulva, which stays) there, empty frames elsewhere."""
+    times = [i * 1000 / fps for i in range(int(seconds * fps))]
+    boxes = []
+    for t_ms in times:
+        t = t_ms / 1000
+        if not any(a <= t < b for a, b in spans):
+            boxes.append([])
+            continue
+        s = 40.0 * np.sin(2 * np.pi * 2.0 * t)
+        cx, cy = 480.0 + axis[0] * s, 180.0 + axis[1] * s
+        frame = [((cx - half_w, cy - 60, cx + half_w, cy + 60), "penis", 0.9)]
+        if with_vulva:
+            frame.append(((440.0, 270.0, 520.0, 330.0), "pussy", 0.8))
+        boxes.append(frame)
+    return times, boxes, SIZE
+
+
+def test_the_first_window_is_where_the_penis_first_shows_long_enough():
+    P = roll.DEFAULT_PARAMS  # 6 s windows holding at least 2 s of the penis
+    assert roll.first_window(_blinking([(0, 40)])) == (0.0, 6000.0)  # in sight at the start: the first seconds
+    assert roll.first_window(_blinking([(0, 3)])) == (0.0, 6000.0)
+    late = roll.first_window(_blinking([(12.0, 40)]))
+    assert late == (12.0 * 1000, 18.0 * 1000)  # from the first sample with a penis, init_s long
+    assert roll.first_window(_blinking([(12.0, 40)]), dataclasses.replace(P, init_s=4.0)) == (12000.0, 16000.0)
+    # the first window is from the start of the scene when it holds init_min_s of penis, else from the first sighting
+    assert roll.first_window(_blinking([(4.5, 40)])) == (4500.0, 10_500.0)  # 1.5 s of penis in 0-6 s: not enough
+    assert roll.first_window(_blinking([(3.9, 40)])) == (0.0, 6000.0)  # 2.1 s: enough
+    # gaps: a short sighting (under init_min_s) does not make a window, a longer one later does
+    assert roll.first_window(_blinking([(1.0, 1.8), (9.0, 12.0)])) == (9000.0, 15000.0)
+    assert roll.first_window(_blinking([(1.0, 1.8), (20.0, 20.5)])) is None  # only blips
+    # sightings spread over the window add up (gaps of any length inside it)
+    assert roll.first_window(_blinking([(10.0, 11.0), (13.0, 14.0)])) == (10000.0, 16000.0)
+    assert roll.first_window(_blinking([])) is None and roll.first_window(None) is None
+    assert roll.first_window(([], [], SIZE)) is None
+
+
+def test_the_axis_comes_from_the_window_where_the_penis_first_shows_and_says_when():
+    slant = (np.sin(np.radians(30)), -np.cos(np.radians(30)))
+    start = _stroking(parts_found=_blinking([(0, 40)], axis=slant))
+    assert roll.initial_axis(start).from_ms is None and roll.initial_axis(start).tilt == pytest.approx(30, abs=1.0)
+    # the penis shows from 12 s: the axis is that of the 12-18 s window, and the table, the player and the debug file say from when
+    later = _stroking(parts_found=_blinking([(12.0, 40)], axis=slant), sign_pattern=_pattern([(1, 0), (-1, 0)]))
+    axis = roll.initial_axis(later)
+    assert axis.source == "boxes" and axis.tilt == pytest.approx(30, abs=1.0) and axis.from_ms == 12_000.0
+    # the same scene seen from further into the video: the time is the video's, not the scene's
+    shifted = _stroking(2, start=20_000.0, end=60_000.0)
+    shifted.parts_found = (lambda t: ([x + 20_000.0 for x in t[0]], t[1], t[2]))(_blinking([(12.0, 20)], axis=slant))
+    assert roll.initial_axis(shifted).from_ms == 32_000.0
+    # where the window starts less than late_s after the scene's start it counts as the start
+    near = _stroking(parts_found=_blinking([(0.5, 40)], axis=slant))
+    assert roll.initial_axis(near).from_ms is None
+    # a later window sees the strokes there, not the earlier ones: the scene's other seconds do not move it
+    turning = _blinking([(0, 40)], axis=(0.0, 1.0))
+    t2, b2, _ = _blinking([(0, 40)], axis=(1.0, 0.0))
+    mixed = (turning[0], turning[1][:150] + b2[150:], SIZE)  # vertical for 15 s, then horizontal
+    assert abs(roll.initial_axis(_stroking(parts_found=mixed)).tilt) < 5
+    # the penis alone (no vulva) in the later window: the flow inside its box still gives the axis
+    box = (400.0, 90.0, 560.0, 270.0)
+    alone = _stroking(parts_found=_blinking([(15.0, 40)], with_vulva=False, half_w=80.0), sign_pattern=_box_pattern(-35, box))
+    got = roll.initial_axis(alone)
+    assert got.source == "penis" and got.tilt == pytest.approx(-35, abs=0.5) and got.from_ms == 15_000.0
+    # never in sight (or only blips): no axis
+    assert roll.initial_axis(_stroking(parts_found=_blinking([(1.0, 1.5), (30.0, 30.4)]), sign_pattern=_box_pattern(25, box))) is None
+    # the line is on the penis of the window
+    assert roll.initial_axis(later).line is not None
+
+
+def test_the_roll_level_still_holds_over_the_whole_scene_also_before_the_penis_shows():
+    slant = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
+    plan = _stroking(0, 0.0, 40_000.0, parts_found=_blinking([(20.0, 40)], axis=slant))
+    acts = derive_axes(_script(), [plan], PipelineOptions(roll=True))["R1"].actions
+    assert {a.pos for a in acts} == {75}  # level 75 from the very start, not 50 until 20 s
+
+
+def test_the_scene_table_the_debug_file_and_the_player_data_tell_where_the_axis_comes_from():
+    import json
+
+    from funscript_gen import i18n
+    from funscript_gen.pipeline import PipelineResult
+    from funscript_gen.preview import scene_regions
+    from funscript_gen.report import SCENE_COLUMNS, debug_data, scene_rows, tilt_text
+
+    slant = (np.sin(np.radians(25)), -np.cos(np.radians(25)))
+    later = _stroking(0, parts_found=_blinking([(12.0, 40)], axis=slant))
+    at_start = _stroking(1, 10_000.0, 50_000.0, parts_found=(lambda t: ([x + 10_000.0 for x in t[0]], t[1], t[2]))(
+        _blinking([(0.0, 40)], axis=slant)))
+    result = PipelineResult(_script(), [later, at_start])
+    col = SCENE_COLUMNS.index("tilt")
+    assert [r[col] for r in scene_rows(result)] == ["+25°（部位框，12.0 s 起）", "+25°（部位框）"]
+    i18n.set_language("en")
+    try:
+        assert tilt_text(later) == "+25° (part boxes, from 12.0 s)"
+    finally:
+        i18n.set_language("zh-TW")
+    scenes = debug_data(result)["scenes"]
+    assert scenes[0]["initial_axis"]["from_ms"] == 12_000 and scenes[1]["initial_axis"]["from_ms"] is None
+    json.dumps(scenes)
+    regions = scene_regions([later, at_start])
+    assert regions[0]["axis"]["from"] == 12_000 and "from" not in regions[1]["axis"]
+
+
+def test_the_player_draws_the_axis_line_only_from_where_the_penis_shows():
+    from funscript_gen.export.funscript import Funscript
+    from funscript_gen.preview import player_html
+
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    assert "ax.from == null || t >= ax.from" in doc and "preview.js.tilt_from" in doc
+
+
+def _sighting(calls: list, full, sparse=None):
+    """detect_span stand-in for a scene whose penis shows at part_fps in the (from s, to s) pairs `full` (video time),
+    and at the 1 fps scan in `sparse` (default: the same)."""
+    from funscript_gen.tracking import parts
+
+    sparse = full if sparse is None else sparse
+
+    def detect_span(detector, video, start_ms, end_ms, fps, conf=parts.CONF, stop=None):
+        calls.append((start_ms, end_ms, fps))
+        spans = full if fps > 1.0 else sparse
+        times = [k * 1000 / fps for k in range(int(np.ceil(start_ms * fps / 1000 - 1e-9)), int(np.ceil(end_ms * fps / 1000 - 1e-9)))]
+        box = ((400.0, 90.0, 560.0, 270.0), "penis", 0.9)
+        return times, [[box] if any(a * 1000 <= t < b * 1000 for a, b in spans) else [] for t in times], SIZE
+    return detect_span
+
+
+def _spans(calls: list, fps: float | None = None) -> list[tuple[float, float, float]]:
+    """The detected spans (start, end, fps) of `calls` with the pieces a span is detected in joined again."""
+    out: list[list[float]] = []
+    for a, b, f in sorted((c for c in calls if fps is None or c[2] == fps), key=lambda c: (c[2], c[0])):
+        if out and out[-1][2] == f and out[-1][1] == a:
+            out[-1][1] = b
+        else:
+            out.append([a, b, f])
+    return sorted((tuple(x) for x in out), key=lambda x: (x[0], x[2]))
+
+
+def _scan(monkeypatch, full, sparse=None, start=0.0, end=60_000.0):
+    from funscript_gen import pipeline
+    from funscript_gen.tracking import parts
+
+    calls: list = []
+    monkeypatch.setattr(parts, "detect_span", _sighting(calls, full, sparse))
+    plan = ScenePlan(Scene(0, start, end), source=(np.array([start, end]), np.zeros(2)))
+    plan.flow_position = plan.source
+    scan = pipeline.PartScan([], None, PipelineOptions(), detector=object(), defer=True)
+    try:
+        pipeline.collect_roll_parts([plan], scan)
+    finally:
+        scan.close()
+    return plan, calls
+
+
+def test_the_detection_looks_no_further_when_the_penis_shows_in_the_first_seconds(monkeypatch):
+    plan, calls = _scan(monkeypatch, [(0.0, 60.0)])
+    assert _spans(calls) == [(0.0, 6000.0, 10.0)]  # as before: the first 6 s at part_fps, no scan
+    assert roll.first_window(plan.roll_parts) == (0.0, 6000.0) and len(plan.roll_parts[0]) == 60
+
+
+def test_the_detection_scans_forward_and_stops_at_the_first_sighting(monkeypatch):
+    plan, calls = _scan(monkeypatch, [(21.3, 60.0)])
+    # the head, then one scan of the rest (to the cap) at 1 fps, then the window from the sample before the sighting
+    assert _spans(calls) == [(0.0, 6000.0, 10.0), (6000.0, 30_000.0, 1.0), (21_000.0, 28_000.0, 10.0)]
+    window = roll.first_window(plan.roll_parts)
+    assert window is not None and 21_300.0 <= window[0] < 21_500.0 and window[1] == window[0] + 6000.0
+    assert max(plan.roll_parts[0]) < 28_000.0 and roll.penis_box(plan.roll_parts) is not None  # nothing past the window
+    assert len(plan.roll_parts[0]) == 60 + 70  # the head and the window (a second more than its length)
+
+
+def test_a_window_found_in_the_middle_of_the_first_seconds_is_completed(monkeypatch):
+    plan, calls = _scan(monkeypatch, [(3.0, 60.0)])  # 3 s of penis in the first 6 s: the window starts at once
+    assert _spans(calls) == [(0.0, 6000.0, 10.0)] and len(plan.roll_parts[0]) == 60
+    plan, calls = _scan(monkeypatch, [(4.5, 60.0)])  # 1.5 s of it, still showing at the end: the next seconds follow, no scan
+    assert _spans(calls) == [(0.0, 12_000.0, 10.0)]
+    assert roll.first_window(plan.roll_parts) == (4500.0, 10_500.0) and len(plan.roll_parts[0]) == 120
+
+
+def test_the_detection_stops_at_the_cap_and_at_the_end_of_the_scene(monkeypatch):
+    plan, calls = _scan(monkeypatch, [(45.0, 60.0)])  # beyond scan_s (30 s): not looked for
+    assert _spans(calls) == [(0.0, 6000.0, 10.0), (6000.0, 30_000.0, 1.0)]
+    assert roll.first_window(plan.roll_parts) is None and len(plan.roll_parts[0]) == 60  # only the head is kept
+    plan, calls = _scan(monkeypatch, [(100.0, 101.0)], end=5_000.0)  # a scene shorter than the head: no scan at all
+    assert _spans(calls) == [(0.0, 5000.0, 10.0)]
+    plan, calls = _scan(monkeypatch, [(9.0, 60.0)], end=12_000.0)  # the window is cut by the scene's end
+    assert _spans(calls) == [(0.0, 6000.0, 10.0), (6000.0, 12_000.0, 1.0), (8000.0, 12_000.0, 10.0)]
+    assert roll.first_window(plan.roll_parts) == (9000.0, 15_000.0)
+
+
+def test_a_false_sighting_is_checked_and_the_detection_goes_on_to_the_next_but_not_forever(monkeypatch):
+    # the scan sees a penis at 8 s and at 15 s but the detector at part_fps only believes the one from 22 s
+    scan_sees = [(8.0, 9.0), (15.0, 16.0), (22.0, 30.0)]
+    plan, calls = _scan(monkeypatch, [(22.0, 60.0)], sparse=scan_sees)
+    # the head, then a window (7 s: the scan's step more than the window, the sighting can be that much before) per sighting
+    assert _spans(calls, 10.0) == [(0.0, 6000.0, 10.0), (7000.0, 28_000.0, 10.0)]
+    assert len(plan.roll_parts[0]) == 60 + 3 * 70 and roll.first_window(plan.roll_parts) == (22_000.0, 28_000.0)
+    # the number of windows is capped: with sightings that never hold up the detector looks max_windows times
+    many = [(k * 3.0, k * 3.0 + 0.5) for k in range(2, 10)]
+    plan, calls = _scan(monkeypatch, [], sparse=many)
+    assert len(plan.roll_parts[0]) == 60 + 70 * roll.DEFAULT_PARAMS.max_windows
+    assert roll.first_window(plan.roll_parts) is None
+
+
+def test_an_analysis_of_a_scene_that_shows_the_penis_late_has_a_late_axis_in_the_pipeline(monkeypatch):
+    from funscript_gen import pipeline
+
+    plan, _ = _scan(monkeypatch, [(21.3, 60.0)])
+    plan.mode, plan.shaft = "flow", None
+    plan.signal = _stroking().signal
+    plan.sign_pattern = _box_pattern(30, (400.0, 90.0, 560.0, 270.0))
+    axis = roll.initial_axis(plan)
+    assert axis.source == "penis" and axis.tilt == pytest.approx(30, abs=0.1) and 21_000.0 < axis.from_ms < 21_600.0
 
 
 def test_collect_roll_parts_does_nothing_without_a_detector(monkeypatch):
@@ -628,9 +843,14 @@ def test_an_analysis_with_roll_serves_a_run_with_or_without_it_and_one_without_s
     video.write_bytes(b"x")
     st = (video.stat().st_size, video.stat().st_mtime_ns)
     key = analysis_key(resolve({}))
-    plain, with_roll = VideoAnalysis(video, key, [], None, st), VideoAnalysis(video, key, [], None, st, roll_boxes=True)
-    assert plain.serves(video, key) and with_roll.serves(video, key)
+    from funscript_gen.pipeline import ROLL_BOXES_VERSION
+
+    plain = VideoAnalysis(video, key, [], None, st)
+    with_roll = VideoAnalysis(video, key, [], None, st, roll_boxes=ROLL_BOXES_VERSION)
+    first_seconds = VideoAnalysis(video, key, [], None, st, roll_boxes=True)  # what an older analysis with roll holds
+    assert plain.serves(video, key) and with_roll.serves(video, key) and first_seconds.serves(video, key)
     assert with_roll.serves(video, key, roll=True) and not plain.serves(video, key, roll=True)
+    assert not first_seconds.serves(video, key, roll=True)  # it only looked at the first seconds: analyse again
 
 
 def test_an_older_analysis_without_the_new_fields_still_loads(tmp_path):
@@ -647,19 +867,20 @@ def test_an_older_analysis_without_the_new_fields_still_loads(tmp_path):
         pickle.dump({"format": ANALYSIS_FORMAT, "analysis": analysis}, f)
     loaded = load_analysis(tmp_path / "old.pkl")
     assert "shaft" not in loaded.plans[0].__dict__ and loaded.plans[0].shaft is None and loaded.plans[0].roll_parts is None
-    assert loaded.roll_boxes is False and loaded.plans[0].parts_found[2] == SIZE
+    assert loaded.roll_boxes == 0 and loaded.plans[0].parts_found[2] == SIZE
     save_analysis(loaded, tmp_path / "again.pkl")  # and it can be saved and loaded again
     assert load_analysis(tmp_path / "again.pkl").plans[0].shaft is None
     # the new fields survive a round trip
-    plan.shaft, plan.roll_parts, analysis.roll_boxes = (0.1, 0.2, 0.3, 0.4), ([0.0], [[]], SIZE), True
+    plan.shaft, plan.roll_parts, analysis.roll_boxes = (0.1, 0.2, 0.3, 0.4), ([0.0], [[]], SIZE), 2
     save_analysis(analysis, tmp_path / "new.pkl")
     back = load_analysis(tmp_path / "new.pkl")
-    assert back.plans[0].shaft == (0.1, 0.2, 0.3, 0.4) and back.plans[0].roll_parts[2] == SIZE and back.roll_boxes
+    assert back.plans[0].shaft == (0.1, 0.2, 0.3, 0.4) and back.plans[0].roll_parts[2] == SIZE and back.roll_boxes == 2
 
 
 def test_analysing_with_roll_adds_the_head_boxes_and_changes_nothing_else(tmp_path, monkeypatch):
     from test_synthetic import synthetic_clip
 
+    from funscript_gen import pipeline
     from funscript_gen.pipeline import analyze_video, render
     from funscript_gen.tracking import parts
 
@@ -678,7 +899,7 @@ def test_analysing_with_roll_adds_the_head_boxes_and_changes_nothing_else(tmp_pa
     off = analyze_video(tmp_path / "syn.mp4", PipelineOptions(**base))
     scan_confs.clear()
     on = analyze_video(tmp_path / "syn.mp4", PipelineOptions(roll=True, **base))
-    assert not off.roll_boxes and on.roll_boxes
+    assert not off.roll_boxes and on.roll_boxes == pipeline.ROLL_BOXES_VERSION
     assert all(p.roll_parts is None for p in off.plans) and all(p.roll_parts is not None for p in on.plans)
     assert [p.parts_found for p in on.plans] == [p.parts_found for p in off.plans]  # the part check's boxes: the same
     assert 0.15 in scan_confs  # the head was detected at part_conf
@@ -687,5 +908,5 @@ def test_analysing_with_roll_adds_the_head_boxes_and_changes_nothing_else(tmp_pa
     # without the part check the scan does not run: only the heads are detected
     scan_confs.clear()
     only = analyze_video(tmp_path / "syn.mp4", PipelineOptions(roll=True, part_sign=False, **base))
-    assert only.roll_boxes and all(p.parts_found is None and p.roll_parts is not None for p in only.plans)
+    assert only.roll_boxes == pipeline.ROLL_BOXES_VERSION and all(p.parts_found is None and p.roll_parts is not None for p in only.plans)
     assert set(scan_confs) == {0.15}  # no scan at the model's confidence
