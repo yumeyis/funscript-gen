@@ -7,7 +7,7 @@ import numpy as np
 from funscript_gen.i18n import column_headers, t
 from funscript_gen.export.funscript import Funscript
 from funscript_gen.pipeline import PipelineResult
-from funscript_gen.roll import initial_axis
+from funscript_gen.roll import scene_axes
 
 
 def _clean(a: np.ndarray) -> list:
@@ -24,7 +24,7 @@ def debug_data(result: PipelineResult) -> dict:
             "direction": p.direction, "skip": p.skip, "rest": p.rest, "note": p.note,
             "alt_roi": p.alt_roi, "decisions": p.decisions, "pick": [p.pick_name, p.pick_roi],
             "sign_margin": p.sign_margin, "asym": p.asym, "audio_sign": p.audio_sign, "part_sign": p.part_sign,
-            "initial_axis": _axis_data(p), "flipped": p.flipped, "asym_flipped": p.asym_flipped, "part_flipped": p.part_flipped,
+            "initial_axis": _axis_data(p), "rotation": _rotation_data(p), "flipped": p.flipped, "asym_flipped": p.asym_flipped, "part_flipped": p.part_flipped,
             "asym_hint": p.asym_hint, "sign_doubt": p.sign_doubt, "confidence": direction_confidence(p),
             "range_max": p.range_max, "range_min": p.range_min, "parts_found": p.parts_found is not None,
             "range_analysis": p.range_analysis.model_dump(mode="json") if p.range_analysis is not None else None,
@@ -36,16 +36,32 @@ def debug_data(result: PipelineResult) -> dict:
 
 
 def _axis_data(plan) -> dict | None:
-    """The scene's initial penis axis for the debug file: tilt (degrees), source ("ai", "boxes" or "penis"),
-    confidence, where the line is (top x, y, bottom x, y in 0..1 of the picture; null when not known) and why it does
-    not drive roll ("horizontal", "small" or ""); `from_ms` is where the window it was judged from starts when that is
-    later than the scene's start (the penis was not in sight before; null: at the start)."""
-    axis = initial_axis(plan)
+    """The scene's initial penis axis for the debug file: tilt (degrees from the picture's vertical, positive: the top
+    leans to the right), source ("ai", "boxes" or "penis"), confidence, where the line is (top x, y, bottom x, y in
+    0..1 of the picture; null when not known); `from_ms` is where the window it was judged from starts when that is
+    later than the scene's start (the penis was not in sight before; null: at the start). With a rotation this is its
+    reference (the zero of the rotation)."""
+    axis = scene_axes(plan)[0]
     if axis is None:
         return None
     return {"tilt": round(axis.tilt, 1), "source": axis.source, "confidence": round(axis.confidence, 2),
-            "line": [round(v, 4) for v in axis.line] if axis.line else None, "unused": axis.reason(),
+            "line": [round(v, 4) for v in axis.line] if axis.line else None,
             "from_ms": round(axis.from_ms) if axis.from_ms is not None else None}
+
+
+def _rotation_data(plan) -> dict | None:
+    """The scene's rotation of the penis's axis from its initial axis for the debug file: the number of usable windows,
+    the seconds they cover and their share of the scene, and the distribution of the rotation in degrees (smallest,
+    5th, 50th and 95th percentile, largest); null without one."""
+    rot = scene_axes(plan)[1]
+    if rot is None:
+        return None
+    q = np.percentile(rot.delta, [5, 50, 95])
+    seconds = (plan.scene.end_ms - plan.scene.start_ms) / 1000
+    return {"windows": len(rot.t_ms), "measured_s": round(rot.measured_s, 1),
+            "share": round(rot.measured_s / seconds, 3) if seconds > 0 else None,
+            "min": round(float(rot.delta.min()), 1), "p05": round(float(q[0]), 1), "median": round(float(q[1]), 1),
+            "p95": round(float(q[2]), 1), "max": round(float(rot.delta.max()), 1), "ratio": round(float(np.median(rot.ratio)), 2)}
 
 
 def possibly_inverted(result: PipelineResult) -> list[int]:
@@ -89,7 +105,7 @@ def unsure_scenes(result: PipelineResult) -> list[int]:
 # (report.col.*), see scene_headers().
 FLIP_COLUMN = "flip (click)"
 SCENE_COLUMNS = ["#", "start (s)", "end (s)", "mode", "axis", "roi", "body parts", "actions", FLIP_COLUMN, "direction",
-                 "tilt", "note"]
+                 "rotation", "note"]
 
 
 def scene_headers() -> list[str]:
@@ -102,17 +118,26 @@ def flip_label(plan) -> str:
     return t("report.flipped") if plan.flipped else "⇅"
 
 
-def tilt_text(plan) -> str:
-    """The scene's initial penis axis for the table: the tilt in degrees (positive: the top leans to the right) with
-    its source (and the time it was judged from when the penis was not in sight at the scene's start), and why it does
-    not drive roll when it does not; "-" without one."""
-    axis = initial_axis(plan)
+def signed(degrees: float) -> str:
+    """Whole degrees with a sign (never "-0")."""
+    return format(round(degrees), "+d")
+
+
+def rotation_text(plan) -> str:
+    """The scene's initial penis axis for the table: its tilt in degrees from the picture's vertical (positive: the top
+    leans to the right) with its source (and the time it was judged from when the penis was not in sight at the
+    scene's start), and the range of the penis's rotation from it in the scene when it was measured (that is what the
+    roll axis follows); "-" without an axis."""
+    axis, rot = scene_axes(plan)
     if axis is None:
         return "-"
     source = t(f"report.tilt_src.{axis.source}")
     if axis.from_ms is not None:
         source = t("report.tilt_from", source=source, at=format(axis.from_ms / 1000, ".1f"))
-    return t(f"report.tilt.{axis.reason() or 'used'}", tilt=format(axis.tilt, "+.0f"), source=source)
+    if rot is None:
+        return t("report.rotation.none", tilt=signed(axis.tilt), source=source)
+    lo, hi = rot.span()
+    return t("report.rotation.measured", tilt=signed(axis.tilt), source=source, lo=signed(lo), hi=signed(hi))
 
 
 def scene_rows(result: PipelineResult) -> list[list]:
@@ -128,7 +153,7 @@ def scene_rows(result: PipelineResult) -> list[list]:
         n = len(p.signal.actions) if p.signal else 0
         rows.append([p.scene.index, round(p.scene.start_ms / 1000, 1), round(p.scene.end_ms / 1000, 1),
                      "rest" if p.rest else "skip" if p.skip else p.mode, p.axis, roi, refs, n, flip_label(p),
-                     t(f"report.conf.{c}") if (c := direction_confidence(p)) else "-", tilt_text(p), note])
+                     t(f"report.conf.{c}") if (c := direction_confidence(p)) else "-", rotation_text(p), note])
     return rows
 
 

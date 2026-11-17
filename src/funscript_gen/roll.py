@@ -1,58 +1,40 @@
-"""The roll axis (R1): each scene's tilt from its initial penis axis, plus the sideways shift of the penis, where clear.
+"""The roll axis (R1): how far the penis has rotated in the picture from where it started in the scene.
 
-Two things drive it. Per scene the tilt of the penis's initial axis from the picture's vertical sets a held level
-(initial_axis, tilt_level, tilt_track; the section below); inside the stretches of a clear sideways shift (the rest of
-this docstring) the shift is added to that level.
+Roll follows the penis's rotation in the picture. Every scene's initial axis (the line of the penis in the picture
+when it first shows in the scene) is the reference: it is 0 degrees, and the roll level is 50 plus `gain` points per
+degree that the penis's axis has turned from it since (positive when the axis turned so that its top leans further
+to the right of the picture; the same sign as the tilt, see tilt_of; not checked against a device or a hand-made
+script, PLAN 2026-11-17). Each scene starts at 50 by construction. The picture's vertical is not a reference: a
+scene that begins tilted stays at 50 until the penis turns.
 
-Hand-made multi-axis scripts leave roll at 50 almost everywhere (PLAN 2026-11-16: standard deviation 1.4-8, a few
-small moves), and a whole-picture cue (the flow's curl) was worse than a constant 50. So this is gated hard: the
-default is 50, and roll is written for a stretch of a scene only when every one of these holds.
+The angle over time comes from the part boxes (the penis and the vulva, `ScenePlan.parts_found`, or for a scene
+that has none `ScenePlan.roll_parts`, detected through the whole scene when roll is on: pipeline.collect_roll_parts):
+per window (`angle_window_s`, one every `angle_step_s`) the principal direction of the fast part of the
+penis-to-vulva vector (its linear trend removed: the penis against the vulva, so the camera's motion cancels, the
+direction the penis strokes along is the line of its shaft). A window counts when that direction explains at least
+`angle_ratio` of the vector's variance and the stroke is at least `angle_min_stroke` of the frame diagonal long (the
+experiment of PLAN 2026-11-17: 5-8 degrees of standard deviation within a scene). The line is an axis, not a
+direction (a line, so 170 and -10 degrees are 20 apart: angles are compared modulo 180 degrees, around the reference).
+The reference is the circular mean of the first `init_s` seconds of such windows from the first one that has
+`init_min_s` of them (like first_window). The angle is the slow component of the windows: a moving mean over
+`smooth_s`, then a dead band (`deadband` degrees: below it the roll stays at 50 so that the boxes' jitter stays out;
+the degrees above it count), the gain, and at most `max_swing` points either way.
 
-* The part boxes (tracking.parts: `ScenePlan.parts_found`, penis and vulva at part_fps) show both parts in
-  `min_cover` of the stretch's samples (gaps up to `max_gap_s` are bridged) and the track does not jump (a jump of
-  more than `jump` of the frame diagonal is a different box, not a move), for at least `min_segment_s`.
-* The stroke has an axis: the principal direction of the fast part of the penis-to-vulva vector (what is left after
-  removing its `slow_s` moving mean) explains at least `min_axis_ratio` of its variance, and the stroke is at least
-  `min_stroke` of the diagonal long (5th to 95th percentile along the axis).
-* The slow part of the vector, across that axis (the penis moving sideways against the vulva, so the camera's
-  motion cancels), is at least `enter` stroke lengths (and `min_shift` of the frame diagonal) from where the track
-  started, and stays there (down to `exit`) for at least `min_shift_s`. Roll is a position, so a shift that is held
-  stays: the stretch lasts as long as the penis stays away from where it began.
+Where no angle is measured (the penis or the vulva is out of sight, no clear stroke) the last value holds for
+`hold_s` and then eases back to 50 over `ease_s` (the next measured angle eases in the same way); a gap shorter than
+twice `hold_s` is bridged straight. Every scene's level moves to the next scene's over `cut_ramp_s` centred on the cut
+(it goes straight from one to the other, not through 50). Rest and skipped scenes, scenes without a stroke and scenes
+that never have a measurable angle are 50.
 
-Inside such a stretch roll is 50 + `gain` points per stroke length of that offset (at most `max_swing` either way),
-tapering to 50 over `ramp_s` at both ends. Positive: the penis shifted toward the right of the picture (when the
-stroke is vertical; the axis is turned so its perpendicular points right, downward when the stroke is horizontal).
-That sign is not checked against hand-made scripts (they hold too few roll moves with part boxes in view), and the
-whole axis is only as right as the part boxes.
+The initial axis that roll uses is the reference above (the boxes). The AI's shaft (one line, the first frame) and
+the penis box's own motion (the flow pattern the analysis saved is one for the whole scene) give no angle over time, so
+they are only shown when no angle series exists (initial_axis, tried in the order SOURCES: the table's "initial axis"
+column is informative then and the scene stays 50); where both exist the series' own reference is the zero, so
+that the zero and the angle come from the same method.
 
-Initial axis and tilt. The axis is the line of the penis in the picture when it first shows in the scene, as an angle
-(a line, so base and tip do not matter), judged from the penis only (never from the action region: PLAN 2026-11-17, the
-user found the region's motion inaccurate), from the first of these that is usable: the AI's shaft (`ScenePlan.shaft`,
-base to tip in the first frame, at least `min_shaft_px` long); the part boxes of the scene's window with both the
-penis and the vulva (the stroke axis of the penis-to-vulva vector, or when there is no clear stroke the direction of its
-mean, the penis against the vulva); the penis box alone (its median over the window) together with the flow pattern the
-analysis saved (`ScenePlan.sign_pattern`): the orientation tensor of the pattern's vectors in the cells inside the
-box, so opposite directions do not cancel, only where the motion is clearly along one line (`min_coherence`) and the
-pattern covers the box (`min_box_cover`, at least `min_box_cells` cells). That is the motion of the penis itself, over
-the whole scene (the analysis keeps no per-time pattern). The box's own shape is never used: it cannot tell "/" from
-"\\". The window (first_window) is the first `init_s` seconds of the scene when the penis shows for `init_min_s` of
-them; when it does not (the scene opens on something else), the first `init_s` seconds from where it does, searched
-forward through the scene; one window for all the box sources. The boxes come from `ScenePlan.parts_found`, or, for a
-scene that has none, from `ScenePlan.roll_parts` (detected when roll is on, looking forward from the start of the scene
-until the penis shows; pipeline.collect_roll_parts). A scene without a penis has no axis. The level the axis gives
-still holds over the whole scene, also the time before the window (the tilt is a property of the scene, not of the
-moment); the window's start is kept in the InitialAxis (`from_ms`) and shown when it is `late_s` or more after the
-scene's start. The tilt is the line's angle from the picture's vertical in
-degrees, positive when its top leans to the right of the picture ("/"), negative for "\\" (-90..90]. The tilt drives roll
-only for a vertical-ish scene: a line more than `max_tilt` from vertical is a horizontal stroke (no roll), and a tilt
-under `min_tilt` is not clear (50). Otherwise the scene's level is 50 + gain per degree of tilt (at most `max_swing`
-points either way), held over the scene, moving to the next scene's level over `tilt_ramp_s` centred on the cut (it goes
-straight from one level to the other, not through 50). Rest and skipped scenes, scenes without a stroke and scenes
-without a usable source are 50. The sign is not checked against a device or hand-made scripts (PLAN 2026-11-17).
-
-Pure (no video, no AI): everything comes from the boxes, the shaft and the pattern the analysis saved. A scene without both parts, a rest scene
-and a scene whose parts were not detected stay at 50: the action region alone has no position track (the analysis
-keeps its integrated stroke signal, not a 2D position), so there is no fallback for it.
+Pure (no video, no AI): everything comes from the boxes, the shaft and the pattern the analysis saved. A scene
+without both parts, a rest scene and a scene whose parts were not detected stay at 50: the action region alone has no
+position track (the analysis keeps its integrated stroke signal, not a 2D position), so there is no fallback for it.
 """
 
 from __future__ import annotations
@@ -72,51 +54,40 @@ NEUTRAL = 50
 class RollParams:
     """Every threshold of the roll axis (the gain is a setting, PipelineOptions.roll_gain)."""
 
-    slow_s: float = 2.5  # the slow part of the track: its moving mean over this long (well above a stroke's period)
+    # detection (pipeline.PartScan._detect_roll): the scenes without part boxes, around where a scan sees the penis
+    fps: float = 5.0  # boxes per second (the angle is slow; part_fps is 10)
+    pad_s: float = 3.0  # detected this long either side of a sighting of the scan (a window is 3 s)
+    # the boxes' track
     max_gap_s: float = 0.5  # a gap without both boxes up to this long is bridged
-    min_segment_s: float = 6.0  # a track needs this much time of consecutive boxes
-    min_cover: float = 0.8  # share of a segment's samples with both boxes
+    min_cover: float = 0.6  # share of a window's samples with both boxes
     jump: float = 0.15  # frame diagonals: a jump of the vector between two samples that big breaks the track
-    min_axis_ratio: float = 0.8  # share of the fast part's variance along the stroke axis
-    min_stroke: float = 0.015  # frame diagonals: shortest stroke (5th to 95th percentile along the axis)
-    enter: float = 0.75  # stroke lengths: the offset a stretch starts at
-    exit: float = 0.4  # ... and the one it holds until
-    min_shift: float = 0.03  # frame diagonals (about 32 px of 960): the offset must also be this far, so that a short
-    # stroke does not turn the boxes' jitter into a shift (the offsets in dev clips never passed 0.015)
-    min_shift_s: float = 2.0  # the offset must stay past `enter` this long
-    ramp_s: float = 1.0  # taper to 50 at both ends of a stretch
+    # the angle over time
+    angle_window_s: float = 3.0  # one angle per window of this length ...
+    angle_step_s: float = 0.5  # ... one every this long
+    angle_ratio: float = 0.8  # share of the fast part's variance along the stroke direction that makes a window usable
+    angle_min_stroke: float = 0.01  # frame diagonals: shortest stroke (5th to 95th percentile along the axis)
+    smooth_s: float = 2.5  # the slow component: moving mean over this long
+    deadband: float = 5.0  # degrees of rotation below which roll is 50
+    hold_s: float = 3.0  # without an angle the last one holds this long ...
+    ease_s: float = 3.0  # ... then eases back to 50 over this long
     max_swing: int = 30  # most points either side of 50 (hand-made roll moves go 20..80)
-    step_ms: int = 250  # one point this often inside a stretch (the offset is slow)
-    # the initial axis and the tilt
+    step_ms: int = 500  # one point this often (the angle is slow)
+    cut_ramp_s: float = 1.0  # the level moves to the next scene's over this long, centred on the cut
+    # the initial axis (the reference of the rotation, or alone when no angle series exists)
+    min_axis_ratio: float = 0.8  # share of the fast part's variance along the stroke axis (the boxes source)
+    min_stroke: float = 0.015  # frame diagonals: shortest stroke (5th to 95th percentile along the axis)
     min_shaft_px: float = 20.0  # the AI's shaft must be this long (pixels of the video; the frame size is not saved)
-    init_s: float = 6.0  # the part boxes of this many seconds give the axis: the first window of this length in the scene
-    init_min_s: float = 2.0  # ... in which the penis shows for at least this long (first_window), both boxes for the boxes source
+    init_s: float = 6.0  # the first window of this length in the scene in which the penis shows ...
+    init_min_s: float = 2.0  # ... for at least this long (first_window); the reference's usable windows too
     late_s: float = 1.0  # a window that starts this long after the scene's start is "from a later time" (shown, drawn from there)
-    scan_s: float = 30.0  # how far into a scene the detection for roll (pipeline.collect_roll_parts) looks for the penis
-    max_windows: int = 3  # ... and how many windows after the first seconds it detects at most, one per sighting
     min_offset: float = 0.02  # frame diagonals: the mean penis-to-vulva vector must be this long to give an axis
     min_consistency: float = 0.8  # ... and point one way (|mean| / mean |v|)
     min_coherence: float = 0.6  # the flow pattern: (l1 - l2) / (l1 + l2) of its orientation tensor
     min_box_cells: int = 4  # the penis box must hold at least this many cells of the flow pattern ...
     min_box_cover: float = 0.5  # ... and the pattern must be non-zero in this share of them (it is 0 outside its region)
-    min_tilt: float = 10.0  # degrees: a smaller tilt is not clear
-    max_tilt: float = 45.0  # degrees: a line further from vertical is a horizontal stroke
-    tilt_ramp_s: float = 1.0  # the level moves to the next scene's over this long, centred on the cut
 
 
 DEFAULT_PARAMS = RollParams()
-
-
-@dataclass
-class Stretch:
-    """One clear stretch of a scene: the offset in stroke lengths at each sample, and what the gate saw."""
-
-    t_ms: np.ndarray
-    offset: np.ndarray  # stroke lengths, positive: toward the right of the picture
-    axis: tuple[float, float]  # the stroke's unit direction in the picture (x right, y down)
-    ratio: float  # share of the fast part's variance along the axis
-    stroke: float  # frame diagonals
-    cover: float
 
 
 def centres(frames: Sequence[Sequence], size: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
@@ -152,31 +123,17 @@ def _runs(valid: np.ndarray, max_gap: int) -> list[tuple[int, int]]:
     return out
 
 
-def _smooth(x: np.ndarray, k: int) -> np.ndarray:
-    """Moving mean over k samples (odd), the ends held."""
-    k = max(1, int(k) | 1)
-    if k == 1:
-        return x.copy()
-    pad = np.pad(x, ((k // 2, k // 2), (0, 0)), mode="edge")
-    kernel = np.ones(k) / k
-    return np.stack([np.convolve(pad[:, j], kernel, mode="valid") for j in range(x.shape[1])], axis=1)
-
-
-def _perpendicular(axis: np.ndarray) -> np.ndarray:
-    """The unit vector across the stroke axis that points right (down when the axis is horizontal)."""
-    n = np.array([-axis[1], axis[0]])
-    if n[0] < -1e-9 or (abs(n[0]) <= 1e-9 and n[1] < 0):
-        n = -n
-    return n
-
-
-def segments(t_ms: np.ndarray, vec: np.ndarray, p: RollParams = DEFAULT_PARAMS) -> list[tuple[int, int, float, np.ndarray]]:
+def segments(t_ms: np.ndarray, vec: np.ndarray, p: RollParams = DEFAULT_PARAMS, min_s: float | None = None,
+             min_cover: float | None = None) -> list[tuple[int, int, float, np.ndarray]]:
     """The tracks of one scene's penis-to-vulva vector (`vec`: (n, 2) frame diagonals, NaN where a box is missing, one
     row per sample of `t_ms`) that pass the boxes' tests: (first sample, last sample, share of samples with both
-    boxes, the vector with the gaps bridged). Each is at least min_segment_s long, has at least min_cover and no jump."""
+    boxes, the vector with the gaps bridged). Each is at least `min_s` (default angle_window_s) seconds long, has at
+    least `min_cover` (default p.min_cover) of its samples with both boxes and no jump."""
     n = len(t_ms)
     if n < 3:
         return []
+    min_s = p.angle_window_s if min_s is None else min_s
+    min_cover = p.min_cover if min_cover is None else min_cover
     fps = 1000.0 / max(float(np.median(np.diff(t_ms))), 1e-6)
     ok = ~np.isnan(vec).any(axis=1)
     # a jump between two consecutive samples with boxes: another box was taken, not a move
@@ -191,94 +148,15 @@ def segments(t_ms: np.ndarray, vec: np.ndarray, p: RollParams = DEFAULT_PARAMS) 
                 lo = c
         pieces.append((lo, b))
         for lo, hi in pieces:
-            if hi - lo + 1 < p.min_segment_s * fps:
+            if hi - lo + 1 < min_s * fps:
                 continue
             valid = ok[lo:hi + 1]
-            if valid.mean() < p.min_cover:
+            if valid.mean() < min_cover:
                 continue
             idx = np.arange(lo, hi + 1)
             v = np.stack([np.interp(idx, idx[valid], vec[idx[valid], j]) for j in (0, 1)], axis=1)
             out.append((lo, hi, float(valid.mean()), v))
     return out
-
-
-def stroke_axis(v: np.ndarray, fps: float, p: RollParams = DEFAULT_PARAMS) -> tuple[np.ndarray, float, float, np.ndarray]:
-    """(unit axis, share of the fast part's variance along it, stroke length in frame diagonals, the slow part) of a
-    segment's vector track."""
-    slow = _smooth(v, round(p.slow_s * fps))
-    fast = v - slow
-    centred = fast - fast.mean(axis=0)
-    values, vectors = np.linalg.eigh(centred.T @ centred / len(fast))
-    axis = vectors[:, 1]
-    along = centred @ axis
-    ratio = float(values[1] / values.sum()) if values[1] > 1e-12 else 0.0
-    return axis, ratio, float(np.percentile(along, 95) - np.percentile(along, 5)), slow
-
-
-def lateral_offset(slow: np.ndarray, axis: np.ndarray, stroke: float, fps: float,
-                   p: RollParams = DEFAULT_PARAMS) -> np.ndarray:
-    """The slow part of a segment's vector across the stroke axis, from where the track starts (the median of its
-    first slow_s), in stroke lengths. Positive: toward the right of the picture."""
-    side = slow @ _perpendicular(axis)
-    return (side - np.median(side[:max(1, round(p.slow_s * fps))])) / stroke
-
-
-def track(t_ms: np.ndarray, vec: np.ndarray, p: RollParams = DEFAULT_PARAMS) -> list[Stretch]:
-    """The clear stretches of one scene's penis-to-vulva vector track, see the module docstring."""
-    if len(t_ms) < 3:
-        return []
-    fps = 1000.0 / max(float(np.median(np.diff(t_ms))), 1e-6)
-    out: list[Stretch] = []
-    for lo, hi, cover, v in segments(t_ms, vec, p):
-        axis, ratio, stroke, slow = stroke_axis(v, fps, p)
-        if ratio < p.min_axis_ratio or stroke < p.min_stroke:
-            continue
-        offset = lateral_offset(slow, axis, stroke, fps, p)
-        t = t_ms[lo:hi + 1]
-        enter = max(p.enter, p.min_shift / stroke)  # in stroke lengths
-        out += [Stretch(t[a:b + 1], offset[a:b + 1], (float(axis[0]), float(axis[1])), ratio, stroke, cover)
-                for a, b in _shifted(offset, fps, enter, enter * p.exit / p.enter, p.min_shift_s)]
-    return out
-
-
-def _shifted(offset: np.ndarray, fps: float, enter: float, exit: float, min_s: float) -> list[tuple[int, int]]:
-    """(first, last) sample of the stretches where |offset| reached `enter` for at least `min_s` seconds in a row,
-    widened to where it is still past `exit`."""
-    mag = np.abs(offset)
-    out: list[tuple[int, int]] = []
-    i, n = 0, len(mag)
-    while i < n:
-        if mag[i] < enter:
-            i += 1
-            continue
-        j = i
-        while j + 1 < n and mag[j + 1] >= enter:
-            j += 1
-        if (j - i + 1) / fps >= min_s:
-            a, b = i, j
-            while a > 0 and mag[a - 1] >= exit and (not out or a - 1 > out[-1][1]):
-                a -= 1
-            while b + 1 < n and mag[b + 1] >= exit:
-                b += 1
-            if out and a <= out[-1][1]:
-                out[-1] = (out[-1][0], b)
-            else:
-                out.append((a, b))
-            j = b
-        i = j + 1
-    return out
-
-
-def scene_stretches(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> list[Stretch]:
-    """The clear stretches of a scene from its saved part detection (`ScenePlan.parts_found`: times, boxes per frame,
-    frame size); none without one."""
-    if not parts:
-        return []
-    times, boxes, size = parts
-    if len(times) < 3 or not boxes:
-        return []
-    pen, pus = centres(boxes, size)
-    return track(np.asarray(times, float), pen - pus, p)
 
 
 SOURCES = ("ai", "boxes", "penis")  # where an initial axis can come from, in the order tried: the AI's shaft, the
@@ -288,7 +166,7 @@ SOURCES = ("ai", "boxes", "penis")  # where an initial axis can come from, in th
 @dataclass(frozen=True)
 class InitialAxis:
     """A scene's initial penis axis: the line's tilt from the picture's vertical (degrees in (-90, 90], positive when
-    its top leans to the right), where it came from (SOURCES), how sure that source was (0..1) and where the line is
+    its top leans to the right; the angle roll measures the rotation from), where it came from (SOURCES), how sure that source was (0..1) and where the line is
     (`line`: the top point's x and y, the bottom point's x and y, in 0..1 of the picture; the AI's shaft points, else
     through the median penis box's centre, 0.8 of the box's longer side long; None when not known) and `from_ms`: the
     video time (ms) where the window the line was judged from starts, when that is `late_s` or more after the scene's
@@ -299,12 +177,6 @@ class InitialAxis:
     confidence: float
     line: tuple[float, float, float, float] | None = None
     from_ms: float | None = None
-
-    def reason(self, p: RollParams = DEFAULT_PARAMS) -> str:
-        """"" when the tilt drives roll, else why not: "horizontal" or "small"."""
-        if abs(self.tilt) > p.max_tilt:
-            return "horizontal"
-        return "small" if abs(self.tilt) < p.min_tilt else ""
 
 
 def tilt_of(vector: Sequence[float]) -> float:
@@ -444,11 +316,16 @@ def boxes_axis(parts: tuple | None, p: RollParams = DEFAULT_PARAMS, window: tupl
     return None
 
 
-def initial_axis(plan: Any, p: RollParams = DEFAULT_PARAMS) -> InitialAxis | None:
-    """The scene's initial penis axis from the first usable source (see the module docstring); None for a rest or
-    skipped scene, a scene that is not flow or has no stroke (no actions), and when no source is usable (no penis
-    in sight). `plan` is a pipeline.ScenePlan (a rendered one: it needs its signal)."""
-    if plan.skip or plan.rest or plan.mode != "flow" or plan.signal is None or not len(plan.signal.actions):
+def eligible(plan: Any) -> bool:
+    """Whether the scene can have an axis: a flow scene with a stroke (actions), not skipped and not resting. `plan` is
+    a pipeline.ScenePlan (a rendered one: it needs its signal)."""
+    return not (plan.skip or plan.rest or plan.mode != "flow" or plan.signal is None or not len(plan.signal.actions))
+
+
+def source_axis(plan: Any, p: RollParams = DEFAULT_PARAMS) -> InitialAxis | None:
+    """The scene's initial penis axis from the first usable source (see the module docstring); None for a scene that
+    is not eligible and when no source is usable (no penis in sight). `plan` is a pipeline.ScenePlan."""
+    if not eligible(plan):
         return None
     d = plan.direction
     if d is not None and np.hypot(*d) >= p.min_shaft_px:
@@ -472,73 +349,218 @@ def initial_axis(plan: Any, p: RollParams = DEFAULT_PARAMS) -> InitialAxis | Non
     return None
 
 
-def tilt_level(axis: InitialAxis | None, gain: float, p: RollParams = DEFAULT_PARAMS) -> float:
-    """The roll level a scene holds from its initial axis: 50 + gain per degree of tilt (at most max_swing points either
-    way) when the tilt is clear and the scene is not horizontal, else 50."""
-    if axis is None or axis.reason(p):
-        return float(NEUTRAL)
-    return NEUTRAL + float(np.clip(gain * axis.tilt, -p.max_swing, p.max_swing))
 
 
-def tilt_track(scenes: Sequence[tuple[float, float, float]], p: RollParams = DEFAULT_PARAMS) -> tuple[np.ndarray, np.ndarray]:
-    """The scene levels (start ms, end ms, level; every scene, those at 50 too) as a polyline: (times, levels). Each
-    level is held over its scene and moves to the next scene's level over tilt_ramp_s centred on the cut by a raised
-    cosine (at most half of either scene, so ramps never overlap). The line goes straight from level to level: two
-    scenes tilted the same way do not dip to 50 between them."""
-    rows = sorted(scenes)
+@dataclass(frozen=True)
+class Rotation:
+    """The angle of a scene's penis axis over time, from its reference: `t_ms` the centres of the usable windows,
+    `tilt` the windows' own angles (degrees from the picture's vertical, tilt_of's convention), `delta` the rotation
+    from `ref` (degrees in [-90, 90), the slow component: smoothed; positive: the top turned further to the right),
+    `lines` the penis's line at each window as the axis then is (`ref + delta` through the median penis box of the
+    window: top x, top y, bottom x, bottom y in 0..1 of the picture), `ref_from_ms` where the reference starts, `ref_line`
+    and `ref_ratio` (the reference's line and how clear its strokes are, the windows' median ratio); `step_ms` is
+    the windows' spacing (what each window counts for in `measured_s`)."""
+
+    t_ms: np.ndarray
+    tilt: np.ndarray
+    delta: np.ndarray
+    lines: np.ndarray
+    ratio: np.ndarray
+    ref: float
+    ref_from_ms: float
+    ref_line: tuple[float, float, float, float] | None
+    ref_ratio: float
+    step_ms: float
+
+    @property
+    def measured_s(self) -> float:
+        """Seconds of the scene with a measured angle (the windows' count times their spacing)."""
+        return len(self.t_ms) * self.step_ms / 1000.0
+
+    def span(self) -> tuple[float, float]:
+        """The smallest and largest rotation (degrees)."""
+        return float(self.delta.min()), float(self.delta.max())
+
+    def initial(self, scene_start_ms: float, p: RollParams = DEFAULT_PARAMS) -> InitialAxis:
+        """The reference as the scene's initial axis (source "boxes")."""
+        late = self.ref_from_ms if self.ref_from_ms - scene_start_ms >= p.late_s * 1000.0 else None
+        return InitialAxis(self.ref, "boxes", float(self.ref_ratio), self.ref_line, late)
+
+
+def wrap_line(deg: np.ndarray | float) -> np.ndarray | float:
+    """An angle difference of lines (modulo 180 degrees) in [-90, 90)."""
+    return (np.asarray(deg, float) + 90.0) % 180.0 - 90.0
+
+
+def angle_windows(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> dict[str, np.ndarray] | None:
+    """The usable windows of a scene's part detection (times, boxes per frame, frame size; see the module docstring):
+    {"t": centre ms, "tilt": degrees from the picture's vertical, "ratio", "box": the median penis box in frame pixels
+    (n, 4), "size": (w, h), "step": the windows' spacing in ms (the hop is a whole number of samples)}; None without any."""
+    if not parts:
+        return None
+    times, boxes, size = parts
+    if len(times) < 3 or not boxes or not size[0] or not size[1]:
+        return None
+    t = np.asarray(times, float)
+    pen, pus = centres(boxes, size)
+    vec = pen - pus
+    fps = 1000.0 / max(float(np.median(np.diff(t))), 1e-6)
+    win = max(3, int(round(p.angle_window_s * fps)))
+    hop = max(1, int(round(p.angle_step_s * fps)))
+    rows: list[tuple[float, float, float, np.ndarray]] = []
+    x = np.arange(win)[:, None] - (win - 1) / 2
+    for lo, hi, _cover, v in segments(t, vec, p):
+        for a in range(0, len(v) - win + 1, hop):
+            w = v[a:a + win]
+            centred = w - w.mean(axis=0)
+            fast = centred - x * ((x * centred).sum(axis=0) / (x * x).sum())  # the linear trend out
+            values, vectors = np.linalg.eigh(fast.T @ fast / win)
+            if values[1] <= 1e-12:
+                continue
+            ratio = float(values[1] / values.sum())
+            along = fast @ vectors[:, 1]
+            if ratio < p.angle_ratio or np.percentile(along, 95) - np.percentile(along, 5) < p.angle_min_stroke:
+                continue
+            first = lo + a
+            seen = [max((b for b in boxes[i] if b[1] == "penis"), key=lambda b: b[2])[0]
+                    for i in range(first, first + win) if any(b[1] == "penis" for b in boxes[i])]
+            if not seen:
+                continue
+            rows.append((float(t[first + win // 2]), tilt_of(vectors[:, 1]), ratio,
+                         np.median(np.asarray(seen, float), axis=0)))
+    if not rows:
+        return None
+    return {"t": np.array([r[0] for r in rows]), "tilt": np.array([r[1] for r in rows]),
+            "ratio": np.array([r[2] for r in rows]), "box": np.stack([r[3] for r in rows]),
+            "size": np.array([int(size[0]), int(size[1])]), "step": hop * 1000.0 / fps}
+
+
+def line_mean(deg: np.ndarray) -> float:
+    """The mean of lines' angles (modulo 180 degrees, so -89 and 89 are 2 apart): degrees in (-90, 90]."""
+    a = np.radians(np.asarray(deg, float)) * 2
+    mean = float(np.degrees(np.arctan2(np.sin(a).sum(), np.cos(a).sum())) / 2)
+    return 90.0 if mean <= -90.0 else mean
+
+
+def rotation(parts: tuple | None, p: RollParams = DEFAULT_PARAMS) -> Rotation | None:
+    """The scene's rotation from its part detection (angle_windows): the reference is the mean angle of the first
+    init_s seconds of usable windows from the first window that has init_min_s of them, the rotation the
+    windows' angles from it, smoothed over smooth_s. None when there are no usable windows or no reference."""
+    found = angle_windows(parts, p)
+    if found is None:
+        return None
+    t, tilt, ratio = found["t"], found["tilt"], found["ratio"]
+    step = float(found["step"])
+    need = max(1, int(round(p.init_min_s * 1000.0 / step)))
+    ref = None
+    for i in range(len(t)):
+        inside = (t >= t[i]) & (t <= t[i] + p.init_s * 1000.0)
+        if inside.sum() >= need:
+            ref = (line_mean(tilt[inside]), i, inside)
+            break
+    if ref is None:
+        return None
+    angle, first, inside = ref
+    raw = wrap_line(tilt - angle)
+    half = p.smooth_s * 500.0
+    lo, hi = np.searchsorted(t, t - half, "left"), np.searchsorted(t, t + half, "right")  # t is sorted
+    total = np.concatenate([[0.0], np.cumsum(raw)])
+    delta = (total[hi] - total[lo]) / (hi - lo)
+    size = (int(found["size"][0]), int(found["size"][1]))
+    lines = np.array([box_line(tuple(b), size, angle + d) for b, d in zip(found["box"], delta)])
+    mid = np.flatnonzero(inside)[inside.sum() // 2]
+    return Rotation(t, tilt, delta, lines, ratio, angle, float(t[first] - p.angle_window_s * 500.0),
+                    box_line(tuple(found["box"][mid]), size, angle), float(np.median(ratio[inside])), step)
+
+
+def scene_rotation(plan: Any, p: RollParams = DEFAULT_PARAMS) -> Rotation | None:
+    """The rotation of a scene (rotation of its part boxes: `parts_found`, or for a scene without, `roll_parts`); None
+    for a scene that is not eligible (a rest or skipped scene, no stroke)."""
+    return rotation(plan.parts_found or plan.roll_parts, p) if eligible(plan) else None
+
+
+def scene_axes(plan: Any, p: RollParams = DEFAULT_PARAMS) -> tuple[InitialAxis | None, Rotation | None]:
+    """(the scene's initial axis, its rotation). With a rotation the axis is its reference (the zero of the rotation:
+    source "boxes"); without, the first usable source (source_axis), informative only (the scene stays at 50)."""
+    rot = scene_rotation(plan, p)
+    return (rot.initial(plan.scene.start_ms, p), rot) if rot is not None else (source_axis(plan, p), None)
+
+
+def soft_deadband(delta: np.ndarray, deadband: float) -> np.ndarray:
+    """The degrees beyond the dead band (0 inside it), with the sign of `delta`."""
+    return np.sign(delta) * np.maximum(np.abs(delta) - deadband, 0.0)
+
+
+def scene_level(rot: Rotation | None, start_ms: float, end_ms: float, gain: float, p: RollParams = DEFAULT_PARAMS
+                ) -> tuple[np.ndarray, np.ndarray]:
+    """The roll level of one scene as a polyline (times, levels), one point per step_ms over start_ms..end_ms: 50 plus
+    `gain` points per degree of the rotation beyond the dead band (at most max_swing either way), where the angle is
+    measured; across a gap shorter than twice hold_s straight between the two sides; otherwise each side's last value
+    holds for hold_s, then it eases to 50 over ease_s by a raised cosine. 50 throughout without a rotation."""
+    grid = np.unique(np.concatenate([np.arange(start_ms, end_ms, p.step_ms), [end_ms]]))
+    if rot is None or not len(rot.t_ms):
+        return grid, np.full(len(grid), float(NEUTRAL))
+    d = soft_deadband(rot.delta, p.deadband)
+    t = rot.t_ms
+    hold, ease = p.hold_s * 1000.0, max(p.ease_s * 1000.0, 1.0)
+    right = np.clip(np.searchsorted(t, grid), 0, len(t) - 1)
+    left = np.clip(right - 1, 0, len(t) - 1)
+    near_left, near_right = np.abs(grid - t[left]), np.abs(t[right] - grid)
+    gap = np.abs(t[right] - t[left])
+    bridge = (gap <= 2 * hold) & (right != left) & (t[right] >= grid) & (t[left] <= grid)
+    lin = np.interp(grid, t, d)
+    nearest = np.where(near_left <= near_right, d[left], d[right])
+    value = np.where(bridge, lin, nearest)
+    dist = np.where(bridge, 0.0, np.minimum(near_left, near_right))
+    weight = np.where(dist <= hold, 1.0, 0.5 + 0.5 * np.cos(np.pi * np.clip((dist - hold) / ease, 0.0, 1.0)))
+    return grid, NEUTRAL + np.clip(gain * value, -p.max_swing, p.max_swing) * weight
+
+
+def join_levels(scenes: Sequence[tuple[float, float, tuple[np.ndarray, np.ndarray]]], p: RollParams = DEFAULT_PARAMS
+                ) -> tuple[np.ndarray, np.ndarray]:
+    """The scenes' levels (start ms, end ms, (times, levels) of scene_level; every scene, those at 50 too) as one polyline
+    (times, levels). Each scene's level moves to the next scene's over cut_ramp_s centred on the cut by a raised cosine
+    (at most half of either scene, so ramps never overlap): the line goes straight from one level to the other, not
+    through 50."""
+    rows = sorted(scenes, key=lambda r: r[0])
     if not rows:
         return np.empty(0), np.empty(0)
-    t, y = [rows[0][0]], [rows[0][2]]
-    for (a0, a1, a), (b0, b1, b) in zip(rows, rows[1:]):
-        cut = b0
-        h = min(p.tilt_ramp_s * 500.0, (a1 - a0) / 2, (b1 - b0) / 2)
-        if a != b and h >= 1:
-            ramp = np.linspace(cut - h, cut + h, 9)
-            t += list(ramp)
-            y += list(a + (b - a) * (0.5 - 0.5 * np.cos(np.pi * (ramp - ramp[0]) / (ramp[-1] - ramp[0]))))
-        else:
-            t += [cut, cut + 1e-3]
-            y += [a, b]
-    t.append(rows[-1][1])
-    y.append(rows[-1][2])
-    t_arr = np.maximum.accumulate(np.asarray(t, float))
-    return t_arr, np.asarray(y, float)
+    half = [min(p.cut_ramp_s * 500.0, (b - a) / 2) for a, b, _ in rows]
+    t_out: list[float] = []
+    y_out: list[float] = []
+    for k, (a, b, (t, y)) in enumerate(rows):
+        lo = a + (half[k - 1] if k and half[k - 1] >= 1 and rows[k - 1][1] >= a else 0.0)
+        hi = b - (half[k + 1] if k + 1 < len(rows) and half[k + 1] >= 1 else 0.0)
+        keep = (t >= lo) & (t <= hi)
+        t_out += list(t[keep])
+        y_out += list(y[keep])
+        if k + 1 < len(rows):
+            na = rows[k + 1][0]
+            h = min(half[k], half[k + 1])
+            nt, ny = rows[k + 1][2]
+            y0, y1 = float(np.interp(na - h, t, y)), float(np.interp(na + h, nt, ny))
+            if h >= 1:
+                ramp = np.linspace(na - h, na + h, 9)
+                t_out += list(ramp)
+                y_out += list(y0 + (y1 - y0) * (0.5 - 0.5 * np.cos(np.pi * (ramp - ramp[0]) / (ramp[-1] - ramp[0]))))
+            else:
+                t_out += [na, na + 1e-3]
+                y_out += [float(np.interp(na, t, y)), float(np.interp(na, nt, ny))]
+    t_arr = np.maximum.accumulate(np.asarray(t_out, float))
+    return t_arr, np.asarray(y_out, float)
 
 
-def stretch_actions(stretch: Stretch, gain: float, p: RollParams = DEFAULT_PARAMS) -> list[Action]:
-    """The stretch as actions: 50 at both ends, the offset in between (50 + gain per stroke length, at most
-    max_swing), tapered by a raised cosine over ramp_s from each end, one action per step_ms."""
-    t = stretch.t_ms
-    if len(t) < 2:
-        return []
-    ramp = max(p.ramp_s * 1000.0, 1.0)
-    edge = np.minimum(t - t[0], t[-1] - t) / ramp
-    taper = np.where(edge >= 1, 1.0, 0.5 - 0.5 * np.cos(np.pi * np.clip(edge, 0, 1)))
-    value = NEUTRAL + np.clip(gain * stretch.offset, -p.max_swing, p.max_swing) * taper
-    grid = np.unique(np.concatenate([np.arange(t[0], t[-1], p.step_ms), [t[-1]]]))
-    return [Action(int(round(a)), int(round(min(100, max(0, v)))))
-            for a, v in zip(grid, np.interp(grid, t, value))]
-
-
-def roll_actions(parts: Sequence[tuple | None], gain: float, start_ms: float, end_ms: float,
-                 p: RollParams = DEFAULT_PARAMS, track: tuple[np.ndarray, np.ndarray] | None = None) -> list[Action]:
-    """The roll axis over start_ms..end_ms from the scenes' part detections (one entry per non-resting scene; None
-    where it has none): the scene levels of `track` (tilt_track: times, levels; 50 without one) with the clear
-    sideways stretches of every scene added to it (what they differ from 50 by). Stretches of different scenes do not
-    overlap (a track never crosses a cut)."""
-    stretches = sorted((s for parts_ in parts for s in scene_stretches(parts_, p)), key=lambda s: s.t_ms[0])
-    if stretches:
-        start_ms, end_ms = min(start_ms, stretches[0].t_ms[0]), max(end_ms, max(s.t_ms[-1] for s in stretches))
+def roll_actions(scenes: Sequence[tuple[float, float, Rotation | None]], gain: float, start_ms: float, end_ms: float,
+                 p: RollParams = DEFAULT_PARAMS) -> list[Action]:
+    """The roll axis over start_ms..end_ms: `scenes` (start ms, end ms, rotation or None; every scene, those at 50
+    too) each as scene_level, joined (join_levels), rounded to whole points."""
     end_ms = max(end_ms, start_ms)
-    shift = [stretch_actions(s, gain, p) for s in stretches]
+    line = join_levels([(a, b, scene_level(r, a, b, gain, p)) for a, b, r in scenes], p)
     grid = {float(start_ms), float(end_ms)}
-    grid.update(float(a.at) for acts in shift for a in acts)
-    if track is not None and len(track[0]):
-        grid.update(float(x) for x in track[0] if start_ms <= x <= end_ms)
+    if len(line[0]):
+        grid.update(float(x) for x in line[0] if start_ms <= x <= end_ms)
     times = np.array(sorted(grid))
-    level = np.interp(times, *track) if track is not None and len(track[0]) else np.full(len(times), float(NEUTRAL))
-    for acts in shift:  # outside its stretch each adds nothing
-        level = level + np.interp(times, [a.at for a in acts], [a.pos - NEUTRAL for a in acts], left=0.0, right=0.0)
+    level = np.interp(times, *line) if len(line[0]) else np.full(len(times), float(NEUTRAL))
     out: dict[int, int] = {}  # two points that round to one time: the later one stays
     for a, v in zip(times, level):
         out[int(round(a))] = int(round(min(100, max(0, v))))

@@ -5,9 +5,9 @@ Hand-made multi-axis scripts mostly hold pitch and surge as scaled copies of the
 strokes, one twist back and forth per stroke. This module makes those shapes; it does not measure them from the
 picture (PLAN 2026-11-16 / 11-17: no picture cue followed an axis better than the stroke itself), so sway is not
 generated, and these axes are only as right as the stroke's direction and size. Roll is the exception (roll.py): it
-is measured from what the analysis saved: each scene holds a level from the tilt of its initial penis axis (the AI's
-shaft, the part boxes or the motion's direction), and a clear sideways shift of the penis against the vulva adds to
-it; a scene without a clear tilt is 50 (PLAN 2026-11-17).
+is measured from what the analysis saved: the penis's axis in the part boxes, and how far it has rotated in the
+picture from where it began in the scene (the scene's initial axis); a scene whose penis does not rotate, or whose
+angle is not measured, is 50 (PLAN 2026-11-17).
 
 Pure (no video, no AI): derive_axes() takes the finished script, so hand edits and flips carry over to the axes. The
 axes are written simplified (simplify): a run of actions at the same position keeps its two ends, which plays the same
@@ -159,18 +159,16 @@ def follow_table(opts: PipelineOptions) -> dict[str, tuple[float, str]]:
 
 def derive_axes(script: Funscript, plans: list[ScenePlan], opts: PipelineOptions) -> dict[str, Funscript]:
     """The axes that are on, by id (surge, twist, roll, pitch), each with the main script's header and simplified (a
-    hold is two points); empty when none is. Roll comes from the plans (the scenes' initial axes and the part boxes
-    of those that are not resting), the others from the script."""
+    hold is two points); empty when none is. Roll comes from the plans (the scenes' rotation of the penis's axis in
+    their part boxes), the others from the script."""
     lo, hi = opts.signal.pos_low, opts.signal.pos_high
     spans = rest_spans(plans)
     out = {}
     for axis, gain in enabled(opts):
         if axis == "R1":
-            track = roll.tilt_track([(p.scene.start_ms, p.scene.end_ms,
-                                      roll.tilt_level(roll.initial_axis(p), opts.roll_tilt_gain)) for p in plans])
-            actions = roll.roll_actions([p.parts_found for p in plans if not (p.skip or p.rest)], gain,
-                                        script.actions[0].at if script.actions else 0,
-                                        script.actions[-1].at if script.actions else 0, track=track)
+            actions = roll.roll_actions([(p.scene.start_ms, p.scene.end_ms, roll.scene_rotation(p)) for p in plans],
+                                        gain, script.actions[0].at if script.actions else 0,
+                                        script.actions[-1].at if script.actions else 0)
         elif axis == "R0":
             actions = twist(script.actions, gain, opts.twist_shallow, TWIST_MIN_RUN, lo, hi, spans, opts.axes_follow)
         else:

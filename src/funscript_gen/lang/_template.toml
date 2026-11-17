@@ -352,15 +352,12 @@ name = ""
 # zh-TW: 同時輸出滾轉軸（roll，R1）
 # en: Also write a roll axis (R1)
 "opt.roll.label" = ""
-# zh-TW: 另存成 <影片名>.roll.funscript。開啟時分析會多偵測沒有部位框的鏡頭開頭幾秒，開頭看不到陰莖就往後找第一段看得到的時間，用來找陰莖。和其他由行程推算的軸不同，這軸看畫面：每個鏡頭依陰莖第一次出現時的初始軸（開頭看不到陰莖時取第一段看得到的時間；只看陰莖：AI 標的陰莖軸；沒有就用部位偵測的陰莖與陰部框；再沒有就用陰莖框內的動作方向；看不到陰莖就沒有軸）判斷畫面是往左或往右傾斜，整個鏡頭（包含陰莖出現以前）停在對應的位置（頂端往畫面右邊傾為正；傾斜小於 10 度、超過 45 度的水平動作、沒有可用的軸都停在 50）；另外，部位偵測的框顯示陰莖相對於陰部明顯往左右偏移並持續一段時間時，會再疊上這個偏移。傾斜與初始軸的來源可在鏡頭表的「傾斜」欄與預覽的黃線檢查。這軸尚未和人工腳本比對（樣本太少），方向的正負也未驗證，預設關閉。
-# en: Saved as <video>.roll.funscript. With it on, the analysis also detects the first seconds of scenes without part boxes, and looks further into the scene for the first stretch where the penis shows when it is not in sight at the start, to find the penis. Unlike the axes derived from the stroke, this one looks at the picture: each scene is judged tilted left or right from the penis's initial axis when it first shows in the scene (the start of the scene, or the first stretch where it is in sight when it is not there at the start; judged from the penis only: the AI's shaft; else the part detection's penis and vulva boxes; else the direction of the motion inside the penis box; no axis where no penis is seen) and holds a matching level over the whole scene, also the time before the penis shows (positive: the top leans to the right of the picture; a tilt under 10 degrees, a horizontal stroke (over 45 degrees from vertical) and a scene without a usable axis stay at 50). Where the part detection's boxes also show the penis shifting clearly, and for a while, sideways against the vulva, that shift is added. Check the tilts in the scene table's Tilt column and the yellow line in the preview. The axis has not been compared with hand-made scripts (too few samples) and the sign is unverified, so it is off by default.
+# zh-TW: 另存成 <影片名>.roll.funscript。和其他由行程推算的軸不同，這軸看畫面：跟著陰莖在畫面中的轉動。每個鏡頭以陰莖第一次出現時的初始軸（部位偵測的陰莖與陰部框，每 3 秒一個角度，連續看得到陰莖與陰部、行程方向清楚的時間才算）為 0 度，之後陰莖的軸相對它轉了幾度，就動幾點（頂端往畫面右邊轉為正；小於 5 度的轉動、量不到角度的時間回到 50，最後量到的值先撐 3 秒再慢慢回到 50）。每個鏡頭一開始都是 50。開啟時分析會對沒有部位框的鏡頭整段偵測陰莖（只偵測看得到陰莖的前後幾秒），第一次分析比較久。可在鏡頭表的「初始軸與轉動」欄與預覽的線（白色虛線是初始軸，黃線是目前量到的軸）檢查。這軸尚未和人工腳本比對（樣本太少），方向的正負也未驗證，預設關閉。
+# en: Saved as <video>.roll.funscript. Unlike the axes derived from the stroke, this one looks at the picture: it follows how the penis rotates in it. Each scene's initial axis (from the part detection's penis and vulva boxes, one angle per 3 seconds, counted where both stay in sight and the stroke direction is clear) when the penis first shows in the scene is 0 degrees; after that the roll moves by the points per degree the penis's axis has turned from it (positive: the top turns to the right of the picture; a rotation under 5 degrees and the time where no angle is measured go back to 50, the last value holding for 3 seconds before it eases back to 50). Every scene starts at 50. With it on, the analysis also detects the penis through the whole scene for scenes without part boxes (only around where it shows), which makes the first analysis longer. Check it in the scene table's Initial axis and rotation column and the lines in the preview (white dashed: the initial axis; yellow: the axis as measured now). The axis has not been compared with hand-made scripts (too few samples) and the sign is unverified, so it is off by default.
 "opt.roll.info" = ""
-# zh-TW: 滾轉軸倍率（偏移一個行程長度動幾點）
-# en: Roll gain (points per stroke length of shift)
+# zh-TW: 滾轉軸倍率（每度轉動動幾點）
+# en: Roll gain (points per degree of rotation)
 "opt.roll_gain.label" = ""
-# zh-TW: 滾轉軸傾斜倍率（每度傾斜動幾點）
-# en: Roll tilt gain (points per degree of tilt)
-"opt.roll_tilt_gain.label" = ""
 # zh-TW: 多出來的軸與行程的關係
 # en: The extra axes against the stroke
 "opt.axes_follow.label" = ""
@@ -693,8 +690,8 @@ name = ""
 # zh-TW: （<k>[</k><k>]</k>）
 # en: (<k>[</k><k>]</k>)
 "preview.rate_keys" = ""
-# zh-TW: 在影片上畫出這個鏡頭分析動作的區域：實線是目前用的，虛線是混合模式的另一個區域；黃線畫在陰莖上，是陰莖的初始軸（頂端往右傾為正；開頭看不到陰莖的鏡頭從陰莖出現的時間起才畫），虛線表示傾斜太小或是水平動作，不用於滾轉軸
-# en: Draw the region in which this scene's motion was analysed over the video: solid is the one in use, dashed is the hybrid mode's other region. The yellow line is drawn on the penis: its initial axis (positive: its top leans to the right; for a scene where the penis is not in sight at the start, from the time it shows); dashed means the tilt is too small or the stroke is horizontal, so it does not drive the roll axis
+# zh-TW: 在影片上畫出這個鏡頭分析動作的區域：實線是目前用的，虛線是混合模式的另一個區域；白色虛線畫在陰莖上，是陰莖的初始軸（頂端往右傾為正；開頭看不到陰莖的鏡頭從陰莖出現的時間起才畫），黃線是目前量到的軸，旁邊的數字是相對初始軸轉了幾度（滾轉軸跟著這個轉動）
+# en: Draw the region in which this scene's motion was analysed over the video: solid is the one in use, dashed is the hybrid mode's other region. The white dashed line is drawn on the penis: its initial axis (positive: its top leans to the right; for a scene where the penis is not in sight at the start, from the time it shows); the yellow line is the axis as measured now, with how many degrees it has turned from the initial axis (what the roll axis follows)
 "preview.roi_title" = ""
 # zh-TW: 分析區域（<k>R</k>）
 # en: Analysis region (<k>R</k>)
@@ -771,12 +768,12 @@ name = ""
 # zh-TW: （整個畫面）
 # en:  (whole frame)
 "preview.js.whole_frame" = ""
-# zh-TW: 初始軸傾斜 {tilt}°（{source}）
-# en: initial axis tilt {tilt}° ({source})
+# zh-TW: 初始軸 {tilt}°（{source}）
+# en: initial axis {tilt}° ({source})
 "preview.js.tilt" = ""
-# zh-TW: 初始軸傾斜 {tilt}°（{source}，不滾轉）
-# en: initial axis tilt {tilt}° ({source}, no roll)
-"preview.js.tilt_off" = ""
+# zh-TW: 轉動 {delta}°
+# en: rotation {delta}°
+"preview.js.rotation" = ""
 # zh-TW: AI
 # en: AI
 "preview.js.tilt_ai" = ""
@@ -1129,18 +1126,15 @@ name = ""
 # zh-TW: 低（沒有證據）
 # en: Low (no evidence)
 "report.conf.low" = ""
-# zh-TW: 傾斜
-# en: Tilt
-"report.col.tilt" = ""
-# zh-TW: {tilt}°（{source}）
-# en: {tilt}° ({source})
-"report.tilt.used" = ""
-# zh-TW: {tilt}°（{source}，太小，不滾轉）
-# en: {tilt}° ({source}, too small, no roll)
-"report.tilt.small" = ""
-# zh-TW: {tilt}°（{source}，水平動作，不滾轉）
-# en: {tilt}° ({source}, horizontal stroke, no roll)
-"report.tilt.horizontal" = ""
+# zh-TW: 初始軸與轉動
+# en: Initial axis and rotation
+"report.col.rotation" = ""
+# zh-TW: 初始 {tilt}°（{source}），沒有量到轉動
+# en: initial {tilt}° ({source}), no rotation measured
+"report.rotation.none" = ""
+# zh-TW: 初始 {tilt}°（{source}），轉動 {lo}…{hi}°
+# en: initial {tilt}° ({source}), rotation {lo}…{hi}°
+"report.rotation.measured" = ""
 # zh-TW: AI
 # en: AI
 "report.tilt_src.ai" = ""

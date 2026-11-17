@@ -144,12 +144,12 @@ def test_scene_regions_carry_the_initial_axis_of_the_scene_and_where_the_penis_i
                             sign_pattern=np.ones((6, 8, 2), np.float32))  # a clear motion, but no penis seen
     regions = scene_regions([tilted, horizontal, shaft, region_only])
     axis = regions[0]["axis"]
-    assert axis["tilt"] == 25.0 and axis["source"] == "penis" and axis["used"]
+    assert axis["tilt"] == 25.0 and axis["source"] == "penis" and "rot" not in axis
     tx, ty, bx, by = axis["line"]  # through the penis box's centre (480, 180) of the 960 x 540 frame, top leaning right
     assert (tx + bx) / 2 == pytest.approx(0.5, abs=1e-4) and (ty + by) / 2 == pytest.approx(1 / 3, abs=1e-4)
     assert tx > bx and ty < by
-    assert regions[1]["axis"]["tilt"] == 90.0 and not regions[1]["axis"]["used"]  # horizontal: shown, not used
-    assert regions[2]["axis"] == {"tilt": -16.7, "source": "ai", "used": True, "line": [0.54, 0.45, 0.6, 0.8]}
+    assert regions[1]["axis"]["tilt"] == 90.0  # horizontal: still the initial axis (the picture's vertical is not what roll follows)
+    assert regions[2]["axis"] == {"tilt": -16.7, "source": "ai", "line": [0.54, 0.45, 0.6, 0.8]}
     assert regions[2]["hybrid"]
     assert "axis" not in regions[3]  # the region's motion is not an axis
 

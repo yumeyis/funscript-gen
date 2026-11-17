@@ -364,16 +364,28 @@ function regionsAt(sc, t) {  // [[box 0..1 or null = whole frame, label, in use]
 }
 function axisText(ax) {  // the scene's initial axis for the info bar
   const source = T("preview.js.tilt_" + ax.source);
-  return T(ax.used ? "preview.js.tilt" : "preview.js.tilt_off", {tilt: (ax.tilt > 0 ? "+" : "") + ax.tilt.toFixed(0),
+  return T("preview.js.tilt", {tilt: (ax.tilt > 0 ? "+" : "") + ax.tilt.toFixed(0),
     source: ax.from == null ? source : T("preview.js.tilt_from", {source: source, at: (ax.from / 1000).toFixed(1)})});
+}
+function rotAt(ax, t) {  // the measured rotation nearest to t (within 1.5 s): {d: degrees from the initial axis, l: the penis's line now}, or null
+  const r = ax && ax.rot;
+  if (!r || !r.t.length) return null;
+  let lo = 0, hi = r.t.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (r.t[m] < t) lo = m + 1; else hi = m; }
+  if (lo > 0 && t - r.t[lo - 1] < r.t[lo] - t) lo--;
+  return Math.abs(r.t[lo] - t) <= 1500 ? {d: r.d[lo], l: r.l[lo]} : null;
+}
+function rotText(rot) {  // the rotation at the cursor for the info bar and the label on the line
+  return T("preview.js.rotation", {delta: (rot.d > 0 ? "+" : "") + rot.d.toFixed(0)});
 }
 function drawRegions(t) {
   const show = hasRegions && roiOn.checked;
   roiCanvas.style.display = show ? "block" : "none";
   const sc = sceneAt(t), shown = show ? regionsAt(sc, t) : [], ax = show && sc && sc.region ? sc.region.axis : null;
+  const rotNow = ax ? rotAt(ax, t) : null;
   document.getElementById("iroi").textContent = shown.length
     ? T("preview.js.colon") + shown.filter(x => x[2]).map(x => x[1] + (x[0] ? "" : T("preview.js.whole_frame"))).join("")
-      + (ax ? " · " + axisText(ax) : "") : "";
+      + (ax ? " · " + axisText(ax) + (rotNow ? " · " + rotText(rotNow) : "") : "") : "";
   if (!show) return;
   roiCanvas.style.left = video.offsetLeft + "px"; roiCanvas.style.top = video.offsetTop + "px";
   roiCanvas.style.width = video.clientWidth + "px"; roiCanvas.style.height = video.clientHeight + "px";
@@ -397,18 +409,29 @@ function drawRegions(t) {
     g.fillRect(x + 2, y + 2, tw, 17);
     g.fillStyle = used ? css("--line") : "#fff"; g.fillText(label, x + 6, y + 4);
   }
-  if (ax && ax.line && (ax.from == null || t >= ax.from)) {  // the initial axis, on the penis, from where it shows (solid: it drives roll; dashed: too small or horizontal)
-    const [tx0, ty0, bx0, by0] = ax.line, tx = tx0 * pw, ty = ty0 * ph, bx = bx0 * pw, by = by0 * ph;
+  const stroke = (line, width, color, dash) => {  // a line of the picture's 0..1 coordinates, with a dark edge under it
+    const [tx0, ty0, bx0, by0] = line;
     g.lineCap = "round";
-    for (const [width, color] of [[5, "rgba(0,0,0,.55)"], [2.5, ax.used ? "#ffd400" : "rgba(255,255,255,.9)"]]) {
-      g.setLineDash(ax.used || width === 5 ? [] : [6, 4]); g.lineWidth = width; g.strokeStyle = color;
-      g.beginPath(); g.moveTo(ox + bx, oy + by); g.lineTo(ox + tx, oy + ty); g.stroke();
+    for (const [w, c] of [[width + 2.5, "rgba(0,0,0,.55)"], [width, color]]) {
+      g.setLineDash(dash && w === width ? [6, 4] : []); g.lineWidth = w; g.strokeStyle = c;
+      g.beginPath(); g.moveTo(ox + bx0 * pw, oy + by0 * ph); g.lineTo(ox + tx0 * pw, oy + ty0 * ph); g.stroke();
     }
-    g.setLineDash([]); g.fillStyle = ax.used ? "#ffd400" : "#fff"; g.beginPath(); g.arc(ox + tx, oy + ty, 4, 0, 2 * Math.PI); g.fill();
-    const text = axisText(ax), tw = g.measureText(text).width + 8;
+    g.setLineDash([]);
+  };
+  const label = (text, line, color) => {
+    const tw = g.measureText(text).width + 8, tx = line[0] * pw, ty = line[1] * ph;
     const lx = Math.min(Math.max(ox + tx - tw / 2, ox), ox + pw - tw), ly = Math.max(oy + ty - 22, oy);
     g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(lx, ly, tw, 17);
-    g.fillStyle = ax.used ? "#ffd400" : "#fff"; g.fillText(text, lx + 4, ly + 2);
+    g.fillStyle = color; g.fillText(text, lx + 4, ly + 2);
+  };
+  if (ax && ax.line && (ax.from == null || t >= ax.from)) {  // the initial axis, on the penis, from where it shows (thin and dashed: the zero of the rotation)
+    stroke(ax.line, 1.5, "rgba(255,255,255,.9)", true);
+    if (!rotNow) label(axisText(ax), ax.line, "#fff");
+  }
+  if (rotNow) {  // the axis as it is measured now (yellow), with its rotation
+    stroke(rotNow.l, 2.5, "#ffd400", false);
+    g.fillStyle = "#ffd400"; g.beginPath(); g.arc(ox + rotNow.l[0] * pw, oy + rotNow.l[1] * ph, 4, 0, 2 * Math.PI); g.fill();
+    label(rotText(rotNow), rotNow.l, "#ffd400");
   }
 }
 const fill = document.getElementById("barfill"), refm = document.getElementById("barref"), val = document.getElementById("barval");
@@ -1208,11 +1231,13 @@ def scene_regions(plans) -> dict[int, dict]:
     """Per scene number (ScenePlan.scene.index), the region its optical flow was measured in, for player_html:
     `box` (x1, y1, x2, y2 in 0..1, None = the whole frame); in the hybrid focus also `alt` (the general region) and
     `dec` ([key frame ms, 1 = the genital region]): each frame uses the region of the nearest key frame. Scenes
-    without flow (skipped, resting, skeleton) have none. `axis` is the scene's initial penis axis (roll.initial_axis):
-    `tilt` (degrees, positive: the top leans to the right), `source`, `used` (it drives roll) and `line` (top x, top y,
+    without flow (skipped, resting, skeleton) have none. `axis` is the scene's initial penis axis (roll.scene_axes):
+    `tilt` (degrees from the picture's vertical, positive: the top leans to the right), `source`, `line` (top x, top y,
     bottom x, bottom y in 0..1: where the penis is, the line to draw) and, when the penis was not in sight at the scene's
-    start, `from` (ms of the video: where it shows; the line is drawn from there on, not before)."""
-    from funscript_gen.roll import initial_axis
+    start, `from` (ms of the video: where it shows; the line is drawn from there on, not before). With a rotation it
+    also holds `rot`: per usable window `t` (ms), `d` (degrees of rotation from the initial axis, the slow component)
+    and `l` (the penis's line then: top x, top y, bottom x, bottom y in 0..1)."""
+    from funscript_gen.roll import scene_axes
 
     out = {}
     for p in plans:
@@ -1225,12 +1250,16 @@ def scene_regions(plans) -> dict[int, dict]:
                                   "dec": [[round(t), int(bool(u))] for t, u in p.decisions]}
         else:
             out[p.scene.index] = {"hybrid": False, "box": box}
-        if (axis := initial_axis(p)) is not None:
-            out[p.scene.index]["axis"] = {"tilt": round(axis.tilt, 1), "source": axis.source, "used": not axis.reason()}
+        axis, rot = scene_axes(p)
+        if axis is not None:
+            info = out[p.scene.index]["axis"] = {"tilt": round(axis.tilt, 1), "source": axis.source}
             if axis.line is not None:
-                out[p.scene.index]["axis"]["line"] = [round(v, 4) for v in axis.line]
+                info["line"] = [round(v, 4) for v in axis.line]
             if axis.from_ms is not None:
-                out[p.scene.index]["axis"]["from"] = round(axis.from_ms)
+                info["from"] = round(axis.from_ms)
+            if rot is not None:
+                info["rot"] = {"t": [round(float(v)) for v in rot.t_ms], "d": [round(float(v), 1) for v in rot.delta],
+                               "l": [[round(float(v), 3) for v in line] for line in rot.lines]}
     return out
 
 

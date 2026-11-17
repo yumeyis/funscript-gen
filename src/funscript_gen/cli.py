@@ -136,23 +136,23 @@ def _report(result: PipelineResult, opts, output: Path, debug: bool) -> None:
         if derived:
             console.print(f"  axes derived from the stroke, not measured from the picture ({opts.axes_follow}, {gains}): {where}")
         if "R1" in axes:
-            from funscript_gen.roll import initial_axis, scene_stretches
-
-            clear = sum((s.t_ms[-1] - s.t_ms[0]) / 1000 for p in result.plans if not (p.skip or p.rest)
-                        for s in scene_stretches(p.parts_found))
-            console.print(f"  roll (R1) measured from the picture, 50 where nothing is clear: {clear:.1f} s with a clear sideways "
-                          "shift" + ("" if derived else f" ({gains}): {where}"))
             from funscript_gen.pipeline import ROLL_BOXES_VERSION
+            from funscript_gen.report import signed
+            from funscript_gen.roll import scene_axes
 
+            found = [(p, *scene_axes(p)) for p in result.plans]
+            turned = [(p.scene.index, axis, rot) for p, axis, rot in found if rot is not None]
+            seconds = sum(rot.measured_s for _, _, rot in turned)
+            console.print(f"  roll (R1) measured from the picture, 50 where the angle is not measured: {seconds:.1f} s with a "
+                          "measured angle" + ("" if derived else f" ({gains}): {where}"))
             if result.analysis is not None and result.analysis.roll_boxes < ROLL_BOXES_VERSION:
-                how = "without --roll" if not result.analysis.roll_boxes else "with an older --roll (only the first seconds of a scene)"
-                console.print(f"[yellow]  this analysis was made {how}: scenes without part boxes have no tilt, or one from "
-                              "the start only (analyse the video again with --roll for the penis wherever it shows)[/]")
-            axes_found = [(p.scene.index, initial_axis(p)) for p in result.plans]
-            tilted = [f"{i} {a.tilt:+.0f} deg ({a.source}" + (f", from {a.from_ms / 1000:.1f} s" if a.from_ms is not None else "") + ")"
-                      for i, a in axes_found if a is not None and not a.reason()]
-            console.print(f"  initial penis axis found in {sum(a is not None for _, a in axes_found)} of {len(result.plans)} "
-                          f"scenes, tilted (roll) in {len(tilted)}" + (": " + ", ".join(tilted) if tilted else ""))
+                how = "without --roll" if not result.analysis.roll_boxes else "with an older --roll (not through the scene)"
+                console.print(f"[yellow]  this analysis was made {how}: scenes without part boxes have no rotation "
+                              "(analyse the video again with --roll for the penis wherever it shows)[/]")
+            rotated = [f"{i} {signed(rot.span()[0])}..{signed(rot.span()[1])} deg (from {signed(axis.tilt)}, {axis.source})"
+                       for i, axis, rot in turned]
+            console.print(f"  initial penis axis found in {sum(a is not None for _, a, _ in found)} of {len(result.plans)} "
+                          f"scenes, rotation measured in {len(turned)}" + (": " + ", ".join(rotated) if rotated else ""))
     if result.ai_notice:
         console.print(f"[yellow]{result.ai_notice}[/]")
     if result.flow_device is not None:

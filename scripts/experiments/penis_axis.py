@@ -147,9 +147,8 @@ def angle_windows(piece: Piece, window_s: float, step_s: float) -> list[dict]:
     fps = 1000.0 / max(float(np.median(np.diff(piece.t))), 1e-6)
     n = int(round(window_s * fps))
     hop = max(1, int(round(step_s * fps)))
-    params = roll.RollParams(min_segment_s=window_s, min_cover=0.6)
     out = []
-    for lo, hi, _cover, v in roll.segments(piece.t, vec, params):
+    for lo, hi, _cover, v in roll.segments(piece.t, vec, roll.DEFAULT_PARAMS, window_s, 0.6):
         rows = []
         for a in range(0, len(v) - n + 1, hop):
             w = v[a:a + n]
