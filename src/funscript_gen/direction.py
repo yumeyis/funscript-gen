@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from funscript_gen.i18n import available
 from funscript_gen.i18n import t as tr
 from funscript_gen.signal.audio import onset_phase
 from funscript_gen.signal.process import analyze, fall_rise_asymmetry
@@ -258,6 +259,12 @@ def carry_flips(old: PipelineResult, manual: set[int], new: PipelineResult) -> l
 
 def toggle_flip(plan: ScenePlan) -> None:
     plan.flipped = not plan.flipped
-    note = tr("pipe.manual_flip")
-    parts = [n for n in plan.note.split(tr("sep.note")) if n and n != note] if plan.note else []
-    plan.note = tr("sep.note").join(parts + ([note] if plan.flipped else []))
+    note, sep = tr("pipe.manual_flip"), tr("sep.note")
+    # the note may have been written in another language than the current one
+    old = {p.texts["pipe.manual_flip"] for p in available().values() if "pipe.manual_flip" in p.texts} | {note}
+    seps = {sep} | {p.texts["sep.note"] for p in available().values() if "sep.note" in p.texts}
+    parts = [plan.note] if plan.note else []
+    for s in seps:
+        parts = [x for part in parts for x in part.split(s)]
+    parts = [n for n in parts if n and n not in old]
+    plan.note = sep.join(parts + ([note] if plan.flipped else []))

@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 修正換語言後取消手動反轉的備註（commit: `Remove the manual-flip note written in another language`）
+- 目的：換語言後取消手動反轉，舊語言寫的「手動反轉」備註不會被消掉。
+- 修改：`direction.toggle_flip` 比對所有語言包的該字串與分隔符號；加回歸測試。
+- 驗證：`uv run pytest` 563 通過；不涉及偵測／輸出，未跑驗證。
+
 ## 2026-11-17 — 修正重啟後語言設定消失（commit: `Keep the chosen language when the form is remembered`）
 - 目的：Web UI 選好語言後，按「產生」或「還原預設設定」會把記住的語言蓋掉，重新啟動就要再選一次。
 - 修改：`webui.remember_form` 取代表單值但保留 `lang`，`webui_layout` 的 `remember` 與 `reset_form` 改用；加回歸測試。

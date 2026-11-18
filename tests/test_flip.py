@@ -64,6 +64,20 @@ def test_toggle_flip_notes_it_and_undoes():
     assert not plan.flipped and plan.note == "行程範圍：完整"
 
 
+def test_toggle_flip_removes_a_note_written_in_another_language():
+    from funscript_gen import i18n
+
+    plan = _plan(0, [(100, 0)], note="range: full; Flipped by hand")
+    plan.flipped = True
+    old = i18n.current()
+    try:
+        i18n.set_language("zh-TW")
+        toggle_flip(plan)
+    finally:
+        i18n.set_language(old)
+    assert not plan.flipped and plan.note == "range: full"
+
+
 def test_refinalize_updates_the_script_and_its_notes():
     plans = [_plan(0, [(100, 0), (500, 100)])]
     result = PipelineResult(Funscript([Action(100, 0), Action(500, 100)], metadata={"notes": "x flipped=[] y"}), plans)
