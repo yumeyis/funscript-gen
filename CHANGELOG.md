@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 工具分頁標題不再出現捲軸（commit: `Keep the tools tab headings from scrolling`）
+- 目的：Windows 上工具分頁兩張卡片的標題右邊多出捲軸。
+- 修改：webui_layout.py 讓標題、提示框、判斷結果與結果訊息的 Markdown 區塊改為 `overflow: visible`。
+- 驗證：`uv run pytest` 573 通過；用無頭 Chromium 把行高加大模擬該字型，確認不再出現捲軸。
+
 ## 2026-11-18 — 工具分頁版面重新設計（commit: `Redesign the tools tab as two step cards`）
 - 目的：工具分頁的排列不整齊——選擇按鈕撐得和路徑框一樣高、長路徑斷行、空的輸出框占一大塊、判斷結果離按鈕很遠。
 - 修改：webui_layout.py 改成「① 放入腳本」「② 確認並輸出」兩張並排的卡片，判斷結果放在按鈕上方的提示框，沒放入檔案時顯示說明，輸出檔案框在輸出後才出現，腳本內容在放入後才顯示；路徑框一行一個路徑。zh-TW／en 加 4 個 key，更新範本。

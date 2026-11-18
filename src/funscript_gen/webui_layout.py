@@ -111,6 +111,9 @@ footer { display: none !important; }
 .fg-tool { align-items: stretch !important; gap: 16px !important; }
 .fg-tool-card { gap: 10px !important; }
 .fg-step p, .fg-step h4 { margin: 0 !important; font-size: 1.05rem; font-weight: 700; }
+/* A Markdown block is overflow: auto and exactly as tall as its text; with some fonts (Microsoft JhengHei) the line
+   box rounds a pixel past it and the block shows a scroll bar, as the page title did. */
+.block.fg-step, .block.fg-tool-hint, .block#tool-msg, .block#tool-result { overflow: visible !important; }
 #drop-tool-in, #drop-tool-out { align-items: flex-start !important; }
 #drop-tool-in > .column, #drop-tool-out > .column { justify-content: flex-start !important; align-self: flex-end; }
 #drop-tool-in button, #drop-tool-out button { flex: 0 0 auto !important; min-height: 40px; white-space: nowrap; }
