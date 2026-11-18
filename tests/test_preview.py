@@ -284,7 +284,7 @@ def test_the_editing_player_has_the_side_panel_redo_the_flip_key_and_the_flips_i
     assert 'e.key === "v"' in doc and "redoStep" in doc and "Ctrl" in doc
     assert "flips, main_hand: handMain" in doc and "window.markSaved" in doc
     assert "#edit-save-button" in doc and "rescenebox" not in doc  # the page's hidden button the player presses; splitting is in the source row
-    assert re.search(r'height: 100vh', doc) and "grid-template-columns: minmax(0, 1fr) 330px" in doc  # fits the window
+    assert re.search(r'height: 100vh', doc) and "grid-template-columns: minmax(0, 1fr) 6px var(--sidew, 330px)" in doc  # fits the window
     default = _data(player_html("/media/abc", fs))
     assert default["editable"] is True and default["flip_lo"] == 0 and default["flip_hi"] == 100 and default["scene_info"] == {}
 
@@ -532,3 +532,9 @@ def test_a_player_made_again_is_never_the_same_page_as_the_one_shown():
     doc = player_html("/media/abc", Funscript([Action(0, 0)]))
     assert iframe(doc) != iframe(doc)
     assert 'height:calc(100vh - 236px);min-height:480px' in iframe(doc, "calc(100vh - 236px)", 480)
+
+
+def test_edit_player_has_splitters_for_timeline_height_and_side_width():
+    doc = player_html("/media/abc", Funscript([Action(0, 10)]), None, [])
+    assert 'id="splitv"' in doc and 'id="splith"' in doc
+    assert "var(--tlh" in doc and "var(--sidew" in doc

@@ -630,6 +630,12 @@ name = ""
 # zh-TW: 目前位置；編輯時選取動作點後，在這裡按住拖曳設定它的位置
 # en: Current position; while editing, select an action and drag here to set its position
 "preview.bar_title" = ""
+# zh-TW: 拖曳調整影片與時間軸的高度；點兩下還原
+# en: Drag to resize the video and the timeline; double-click to reset
+"preview.split_v_title" = ""
+# zh-TW: 拖曳調整側邊欄的寬度；點兩下還原
+# en: Drag to resize the side panel; double-click to reset
+"preview.split_h_title" = ""
 # zh-TW: 瀏覽器無法播放這個影片格式（建議使用 H.264 編碼的 MP4）。
 # en: The browser cannot play this video format (H.264 MP4 is recommended).
 "preview.err" = ""

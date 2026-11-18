@@ -157,12 +157,18 @@ body.editing #bar { cursor: ns-resize; }
 /* The editing layout: everything in one window (the page gives the iframe the window's height). The video takes
    what the timeline, the strips and the info line leave; the side panel scrolls inside itself when it is too tall. */
 body.edit { overflow: hidden; }
-body.edit #wrap { display: grid; grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: minmax(0, 1fr); height: 100vh; gap: 8px; }
+body.edit #wrap { display: grid; grid-template-columns: minmax(0, 1fr) 6px var(--sidew, 330px); grid-template-rows: minmax(0, 1fr); height: 100vh; gap: 8px; }
 body.edit #main { min-height: 0; }
 body.edit #top { flex: 1 1 0; min-height: 100px; }
 body.edit #vwrap { min-height: 0; }
 body.edit #video { height: 100%; max-height: none; min-height: 0; object-fit: contain; }
-body.edit #timeline { height: clamp(100px, 26vh, 190px); flex: none; }
+body.edit #timeline { height: var(--tlh, clamp(100px, 26vh, 190px)); flex: none; }
+/* The two splitters (editing layout only): video | timeline (height) and main | side panel (width); double-click resets. */
+.split { display: none; background: var(--grid); border-radius: 3px; opacity: .45; touch-action: none; }
+.split:hover, .split.drag { background: var(--accent); opacity: 1; }
+body.edit .split { display: block; }
+#splitv { flex: none; height: 6px; cursor: ns-resize; margin: -2px 0; }
+#splith { cursor: ew-resize; }
 body.edit #overview, body.edit canvas.axis { flex: none; }
 #side { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; }
 /* The scenes and tools scroll inside themselves when the window is low; saving and the keys stay at the bottom. */
@@ -211,6 +217,7 @@ button.primary.dirty { background: var(--cursor); }
     <div id="vwrap"><video id="video" controls preload="metadata" src="__VIDEO__"></video><canvas id="roi"></canvas></div>
     <div id="bar" title="@@preview.bar_title@@"><div id="barfill"></div><div id="barref"></div><div id="barval">-</div></div>
   </div>
+  <div id="splitv" class="split" title="@@preview.split_v_title@@"></div>
   <div id="err">@@preview.err@@</div>
   <canvas id="timeline" title="@@preview.timeline_title@@"></canvas>
   <div id="axes">__AXES__</div>
@@ -230,6 +237,7 @@ button.primary.dirty { background: var(--cursor); }
     <span>@@preview.keys@@</span>
   </div>
 </div>
+<div id="splith" class="split" title="@@preview.split_h_title@@"></div>
 __SIDE__
 </div>
 <script>
@@ -1224,6 +1232,38 @@ video.addEventListener("loadedmetadata", () => {
   if (DATA.play) video.play().catch(() => {});
 });
 requestAnimationFrame(frame);
+// The splitters: drag to resize the timeline (height) or the side panel (width); the size is remembered.
+(function () {
+  const root = document.documentElement, tl = document.getElementById("timeline");
+  const store = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+  const load = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lim = {
+    tlh: () => [60, Math.max(100, window.innerHeight - 260)],
+    sidew: () => [240, Math.max(300, Math.min(700, window.innerWidth - 400))],
+  };
+  function setSize(key, prop, px) {
+    const [lo, hi] = lim[key](); px = Math.round(Math.min(hi, Math.max(lo, px)));
+    root.style.setProperty(prop, px + "px"); window.dispatchEvent(new Event("resize")); return px;
+  }
+  function wire(id, key, prop, start, delta) {
+    const el = document.getElementById(id);
+    el.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add("drag");
+      const p0 = start(), x0 = e.clientX, y0 = e.clientY; let last = null;
+      const move = ev => { last = setSize(key, prop, p0 + delta(ev.clientX - x0, ev.clientY - y0)); };
+      const up = () => {
+        el.classList.remove("drag"); el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointercancel", up); if (last !== null) store("fs-" + key, last);
+      };
+      el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+    });
+    el.addEventListener("dblclick", () => { root.style.removeProperty(prop); store("fs-" + key, null); window.dispatchEvent(new Event("resize")); });
+    const saved = parseFloat(load("fs-" + key)); if (EDITABLE && saved > 0) setSize(key, prop, saved);
+  }
+  wire("splitv", "tlh", "--tlh", () => tl.getBoundingClientRect().height, (dx, dy) => -dy);   // dragging up grows the timeline
+  wire("splith", "sidew", "--sidew", () => document.getElementById("side").getBoundingClientRect().width, dx => -dx);
+})();
 </script>
 </body>
 </html>

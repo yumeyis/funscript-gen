@@ -226,6 +226,8 @@ name = "English"
 
 # --- preview ---
 "preview.bar_title" = "Current position; while editing, select an action and drag here to set its position"
+"preview.split_v_title" = "Drag to resize the video and the timeline; double-click to reset"
+"preview.split_h_title" = "Drag to resize the side panel; double-click to reset"
 "preview.err" = "The browser cannot play this video format (H.264 MP4 is recommended)."
 "preview.timeline_title" = "Click to jump; scroll to zoom the time range"
 "preview.overview_title" = "Motion speed of the whole video; click to jump"

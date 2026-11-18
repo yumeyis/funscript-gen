@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 編輯分頁加上可拖曳的分隔線（commit: `Add draggable splitters to the edit player`）
+- 目的：編輯分頁的影片、時間軸與側欄大小是固定的，使用者想自己調整。
+- 修改：`preview.py` 的編輯播放器在影片與時間軸之間、主區與側欄之間各加一條分隔線（拖曳調整時間軸高度與側欄寬度，點兩下還原，大小存在 localStorage）；兩個提示文字加進 `zh-TW.toml`、`en.toml` 並重新產生 `_template.toml`；README 兩個語言版各加一句；新增一項測試並更新一項舊斷言。
+- 驗證：`uv run pytest` 572 通過；用無頭 Chromium 確認拖曳、重新載入後保留與點兩下還原。未跑驗證集（不影響分析）。
+
 ## 2026-11-18 — 產生多軸標為實驗功能（commit: `Mark multi-axis generation as experimental`）
 - 目的：產生俯仰、前後、扭轉與滾轉軸的功能尚未驗證準確度，讓使用者知道它是實驗功能。
 - 修改：語言包的「多軸輸出」區塊標題與多軸下載說明、`options.py` 中四個軸的 CLI 說明、`README.zh.md`／`README.md` 的功能表、參數表與已知問題加上「實驗性」標示；`_template.toml` 重新產生。

@@ -226,6 +226,8 @@ name = "繁體中文"
 
 # --- preview ---
 "preview.bar_title" = "目前位置；編輯時選取動作點後，在這裡按住拖曳設定它的位置"
+"preview.split_v_title" = "拖曳調整影片與時間軸的高度；點兩下還原"
+"preview.split_h_title" = "拖曳調整側邊欄的寬度；點兩下還原"
 "preview.err" = "瀏覽器無法播放這個影片格式（建議使用 H.264 編碼的 MP4）。"
 "preview.timeline_title" = "點擊跳轉；滾輪縮放時間範圍"
 "preview.overview_title" = "整支影片的動作速度；點擊跳轉"
