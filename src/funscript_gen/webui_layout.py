@@ -390,15 +390,20 @@ def build() -> gr.Blocks:
 
             with ui(gr.Tab, label=L("web.tab.tools"), id="tools"):
                 ui(gr.Markdown, value=L("web.tool.intro"))
-                if LOCAL_FILES:
-                    tool_auto = ui(gr.Checkbox, label=L("web.tool.auto"), value=True, info=L("web.tool.auto_info"))
-                    _, tool_in, (tool_in_pick,) = path_row(
-                        "tool-in", "web.tool.files_local", {"scripts": "web.tool.pick_scripts"},
-                        info="web.tool.files_info", lines=4, elem_id="tool-in")
-                else:
-                    tool_auto = gr.State(False)
-                    tool_in = ui(gr.File, label=L("web.tool.files"), file_count="multiple",
-                                 file_types=[".funscript", ".json"], type="filepath", elem_id="tool-in")
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=2, min_width=240):
+                        if LOCAL_FILES:
+                            tool_auto = ui(gr.Checkbox, label=L("web.tool.auto"), value=True, info=L("web.tool.auto_info"))
+                            _, tool_in, (tool_in_pick,) = path_row(
+                                "tool-in", "web.tool.files_local", {"scripts": "web.tool.pick_scripts"},
+                                info="web.tool.files_info", lines=4, elem_id="tool-in")
+                        else:
+                            tool_auto = gr.State(False)
+                            tool_in = ui(gr.File, label=L("web.tool.files"), file_count="multiple",
+                                         file_types=[".funscript", ".json"], type="filepath", elem_id="tool-in", height=140)
+                    with gr.Column(scale=3, min_width=240):
+                        tool_files = ui(gr.File, label=L("web.tool.out"), file_count="multiple")
+                        tool_result = gr.Markdown()
                 tool_msg = gr.Markdown()
                 tool_table = ui(gr.Dataframe, headers=Late(tool_headers), label=L("web.tool.table"),
                                 interactive=False, wrap=True)
@@ -418,8 +423,6 @@ def build() -> gr.Blocks:
                 with gr.Row():
                     tool_merge = ui(gr.Button, value=L("web.tool.merge"), variant="primary", scale=0, visible=False)
                     tool_split = ui(gr.Button, value=L("web.tool.split"), variant="primary", scale=0, visible=False)
-                tool_result = gr.Markdown()
-                tool_files = ui(gr.File, label=L("web.tool.out"), file_count="multiple")
                 tool_plan = gr.State()
 
             with ui(gr.Tab, label=L("web.tab.output")) as out_tab:

@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 工具分頁輸入輸出並排（commit: `Put tool tab input and output side by side`）
+- 目的：輸出檔案區塊在頁面最下方，要捲動才看得到。
+- 修改：webui_layout.py 把輸出檔案與結果訊息移到上方，右欄與左欄的輸入檔案並排（比例 3:2，上傳框高度 140 px）。
+- 驗證：`uv run pytest` 573 通過；版面未在瀏覽器實測。
+
 ## 2026-11-18 — 編輯時顯示簡易按鍵列（commit: `Show a compact edit key bar under the player`）
 - 目的：編輯時看不到常用編輯按鍵，只能翻側邊欄的說明。
 - 修改：preview.py 在播放器下方原有按鍵列之後加一行編輯用按鍵（只在編輯模式顯示，唯讀播放器沒有）；zh-TW／en 語言包加 `preview.edit_keys`，更新範本與測試。
