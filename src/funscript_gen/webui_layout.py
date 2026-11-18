@@ -11,9 +11,32 @@ import time
 
 import gradio as gr
 
-from funscript_gen import i18n, ollama_setup
+from funscript_gen import __version__, i18n, ollama_setup
 from funscript_gen.i18n import L, Late, t
 from funscript_gen.options import BY_NAME, GROUPS, PRESETS, UI_OPTIONS, group_title, preset_label, resolve
+
+# The page's theme: system fonts only (a font given as a plain string is not fetched from the network, the desktop app
+# works offline). The small grey `info` texts are darkened a little: the default is hard to read on white.
+THEME = gr.themes.Soft(
+    primary_hue="indigo", secondary_hue="slate", neutral_hue="slate",
+    font=["Noto Sans TC", "Microsoft JhengHei", "PingFang TC", "system-ui", "sans-serif"],
+    font_mono=["Cascadia Mono", "Consolas", "monospace"],
+).set(
+    block_info_text_color="*neutral_500", block_info_text_color_dark="*neutral_400", block_info_text_size="0.82rem",
+    # Block titles are plain text (Soft draws them as accent chips); the upload icon label is a neutral chip.
+    block_title_background_fill="transparent", block_title_background_fill_dark="transparent",
+    block_title_border_width="0px", block_title_padding="0",
+    block_title_text_color="*neutral_700", block_title_text_color_dark="*neutral_200", block_title_text_weight="600",
+    block_label_background_fill="*neutral_100", block_label_background_fill_dark="*neutral_700",
+    block_label_text_color="*neutral_600", block_label_text_color_dark="*neutral_200",
+    # A grey page with white blocks that have a visible edge.
+    body_background_fill="*neutral_50", body_background_fill_dark="*neutral_950",
+    block_background_fill="white", block_border_width="1px",
+    block_border_color="*neutral_200", block_border_color_dark="*neutral_700",
+)
+
+# Option groups that start open in the 產生 tab; the others are a click away.
+OPEN_GROUPS = ("ai", "motion", "output")
 
 SEGMENTED_CSS = """
 .segmented .wrap:has(> label) { display: inline-flex !important; flex-wrap: nowrap !important; gap: 0 !important;
@@ -31,6 +54,35 @@ SEGMENTED_CSS = """
 # (app.drop_handler: only it knows the files' paths), which calls fgDropped(paths); this script remembers which zone
 # the drop was on and hands it, with the paths, to the hidden box fg-inbox, whose change event runs drop_arrived (an input event set from a script is not noticed).
 UI_CSS = """
+.fg-header { flex-wrap: nowrap !important; align-items: baseline !important; gap: 12px !important; margin-bottom: 4px; }
+.fg-header .prose, .fg-header .prose p { margin: 0 !important; }
+.fg-title p { font-size: 1.5rem; font-weight: 700; line-height: 1.3; }
+.fg-header > .fg-title, .fg-header > .fg-tagline { flex: 0 0 auto !important; width: auto !important; min-width: max-content !important; }
+.fg-header > .fg-version { flex: 1 1 auto !important; }
+.fg-tagline p { color: var(--body-text-color-subdued); }
+.fg-version { margin-left: auto; text-align: right; }
+.fg-version p { color: var(--body-text-color-subdued); font-size: 0.8rem; opacity: .8; }
+footer { display: none !important; }
+.fg-bottom { align-items: flex-end !important; }
+/* overflow: hidden on Gradio's container would make it the sticky row's scroll container; clip does not (and, unlike clip on both axes, it cannot be scrolled by scrollIntoView). */
+.gradio-container { overflow-x: clip !important; overflow-y: visible !important; }
+#gen-actions { position: sticky; top: 0; z-index: 10; background: var(--background-fill-primary);
+  padding: 6px 0; align-items: stretch; }
+.fg-empty { border: 2px dashed var(--neutral-300) !important; border-radius: var(--radius-lg); min-height: 160px;
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; width: 100%;
+  background: transparent !important; box-shadow: none !important; }
+.dark .fg-empty { border-color: var(--neutral-600) !important; }
+.fg-empty .fg-empty { border: 0 !important; min-height: 0; padding: 0; }  /* Gradio puts the class on the inner box too */
+.fg-empty p { color: var(--body-text-color-subdued); }
+.fg-compact .upload-container, .fg-compact [data-testid="video"], .fg-compact .file-preview-holder { min-height: 0; }
+.fg-compact button.center, .fg-compact .wrap.center, .fg-compact .upload-container button { min-height: 140px; }
+.fg-compact .wrap.center { min-height: 140px !important; }
+.fg-compact button.center, .fg-compact .upload-container button { border: 2px dashed var(--neutral-300) !important; border-radius: var(--radius-lg); }
+.dark .fg-compact button.center, .dark .fg-compact .upload-container button { border-color: var(--neutral-600) !important; }
+.fg-buttons button { white-space: nowrap; width: auto; }
+.label-wrap { font-weight: 600; padding-top: 10px !important; padding-bottom: 10px !important; }
+.label-wrap > span { font-weight: 600; }
+.accordion, .block.accordion { margin-bottom: 6px; }
 .fg-drop { border: 2px dashed transparent; border-radius: var(--radius-lg); padding: 2px; transition: border-color .1s; }
 .fg-drop.fg-over { border-color: var(--color-accent); background: var(--background-fill-secondary); }
 """
@@ -78,13 +130,15 @@ def path_row(zone: str, label: str, buttons: dict[str, str], *, placeholder: str
     return row, box, list(picks.values())
 
 
-def _control(o):
+def _control(o, min_width: int | None = None):
     """The web UI control for option `o`: a choice with "" (the AI decides) is a dropdown, other choices radios
     (a segmented control when o.control says so, see SEGMENTED_CSS)."""
     from funscript_gen.webui import (
         ui,
     )
     kw = {"label": Late(lambda: o.label)} | ({"info": Late(lambda: o.info)} if o.info else {})
+    if min_width:  # a control in a row wraps below its neighbour instead of squeezing its label into one letter per line
+        kw["min_width"] = min_width
     if o.kind == "bool":
         return ui(gr.Checkbox, value=o.default, **kw)
     if o.kind == "choice":
@@ -114,7 +168,7 @@ def settings_form(after: dict | None = None, groups=None) -> tuple[dict, list]:
     form, toggles = {}, []
     for group in groups or [g for g in GROUPS if g not in SETTINGS_TAB_GROUPS]:
         members = [o for o in UI_OPTIONS if o.group == group]
-        with ui(gr.Accordion, label=Late(lambda group=group: group_title(group)), open=group != "advanced" and group not in SETTINGS_TAB_GROUPS):
+        with ui(gr.Accordion, label=Late(lambda group=group: group_title(group)), open=group in OPEN_GROUPS):
             k = 0
             while k < len(members):
                 o = members[k]
@@ -128,7 +182,7 @@ def settings_form(after: dict | None = None, groups=None) -> tuple[dict, list]:
                         placed.append(members[k + len(placed)])
                     with gr.Row(visible=bool(BY_NAME[o.show_if].default) if o.show_if else True) as row:
                         for m in placed:
-                            form[m.name] = _control(m)
+                            form[m.name] = _control(m, min_width=180)
                     if o.show_if:
                         toggles.append((o.show_if, row))
                     k += len(placed)
@@ -162,15 +216,14 @@ def build() -> gr.Blocks:
     _translated.clear()
     # Uploaded videos are copied into Gradio's temp folder; delete what is older than 2 days (checked hourly).
     with gr.Blocks(title="funscript-gen", delete_cache=UPLOAD_CLEANUP) as demo:
-        gr.Markdown("# funscript-gen")
+        with gr.Row(elem_classes=["fg-header"]):
+            gr.Markdown("funscript-gen", elem_classes=["fg-title"], container=False, min_width=0)
+            ui(gr.Markdown, value=L("web.header.tagline"), elem_classes=["fg-tagline"], container=False, min_width=0)
+            gr.Markdown(f"v{__version__}", elem_classes=["fg-version"], container=False, min_width=0)
         with gr.Tabs() as tabs:
             with ui(gr.Tab, label=L("web.tab.gen"), id="gen"):
                 with gr.Row():
                     with gr.Column(scale=2):
-                        with gr.Row():
-                            run_btn = ui(gr.Button, value=L("web.gen.run"), variant="primary", scale=4)
-                            cancel_btn = ui(gr.Button, value=L("web.cancel"), variant="stop", scale=1)
-                        run_msg = gr.Markdown()
                         if LOCAL_FILES:  # no uploads: the files are read where they are
                             video = gr.State(None)
                             _, video_local, (video_pick,) = path_row(
@@ -181,17 +234,22 @@ def build() -> gr.Blocks:
                                 placeholder="web.gen.local_script_placeholder", info="web.drop.script_info",
                                 visible=False)
                         else:
-                            video = ui(gr.Video, label=L("web.gen.video"), sources=["upload"])
+                            video = ui(gr.Video, label=L("web.gen.video"), sources=["upload"], elem_classes=["fg-compact"])
                             video_local = gr.State("")
                             reference = reference_ctl = ui(
                                 gr.File, label=L("web.gen.reference"), file_types=[".funscript", ".json"],
-                                type="filepath", visible=False)
+                                type="filepath", visible=False, elem_classes=["fg-compact"])
 
-                        with gr.Row():
+                        with gr.Row(elem_classes=["fg-bottom"]):
                             preset = ui(gr.Dropdown, choices=Late(lambda: [(preset_label(k), k) for k in PRESETS]),
                                         value="default", label=L("web.gen.preset"),
-                                                 info=L("web.gen.preset_info"), scale=4)
-                            preset_btn = ui(gr.Button, value=L("web.gen.apply"), size="sm", scale=1)
+                                        info=L("web.gen.preset_info"), scale=4)
+                            preset_btn = ui(gr.Button, value=L("web.gen.apply"), scale=1, min_width=100)
+                        # Stays in view while the long form scrolls (a sticky row, see UI_CSS).
+                        with gr.Row(elem_id="gen-actions"):
+                            run_btn = ui(gr.Button, value=L("web.gen.run"), variant="primary", size="lg", scale=4)
+                            cancel_btn = ui(gr.Button, value=L("web.cancel"), variant="secondary", scale=1)
+                        run_msg = gr.Markdown()
                         extra = {}
 
                         def ai_status() -> None:
@@ -208,19 +266,26 @@ def build() -> gr.Blocks:
 
                     with gr.Column(scale=3):
                         ui(gr.Markdown, value=L("web.gen.preview_title"))
+                        gen_empty = ui(gr.Markdown, value=L("web.gen.empty"), elem_classes=["fg-empty"], container=False)
+                        # The player stays outside the hidden column: a video set up while its box is display:none
+                        # does not paint its first frame (checked with the 預覽 tab's player).
                         player = gr.HTML(elem_id="gen-player")
-                        with gr.Row():
-                            flip_btn = ui(gr.Button, value=L("web.flip"), size="sm", scale=0)
-                            save_btn = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0)
-                            flip_msg = ui(gr.Markdown, value=L("web.gen.flip_help"))
-                        output_file = ui(gr.File, label=L("web.output_funscript"), file_count="multiple")
-                        merged_file = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
-                        summary = gr.Markdown()
-                        plot = ui(gr.Plot, label=L("web.gen.plot"))
-                        scenes = ui(gr.Dataframe,
-                            label=L("web.gen.scenes"),
-                            interactive=False, wrap=True,
-                        )
+                        with gr.Column(visible=False) as gen_results:
+                            with gr.Row():
+                                flip_btn = ui(gr.Button, value=L("web.flip"), size="sm", scale=0, min_width=100)
+                                save_btn = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0, min_width=100)
+                                flip_msg = gr.Markdown("")
+                            with ui(gr.Accordion, label=L("web.help"), open=False):
+                                ui(gr.Markdown, value=L("web.gen.flip_help"))
+                            with gr.Row():
+                                output_file = ui(gr.File, label=L("web.output_funscript"), file_count="multiple")
+                                merged_file = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
+                            summary = gr.Markdown()
+                            plot = ui(gr.Plot, label=L("web.gen.plot"))
+                            scenes = ui(gr.Dataframe,
+                                label=L("web.gen.scenes"),
+                                interactive=False, wrap=True,
+                            )
                         job = gr.State()
                         cur_t = gr.Number(visible=False)
                         cur_play = gr.Checkbox(visible=False)
@@ -230,7 +295,7 @@ def build() -> gr.Blocks:
                 ui(gr.Markdown, value=L("web.batch.intro"))
                 with gr.Row():
                     batch_btn = ui(gr.Button, value=L("web.batch.run"), variant="primary", scale=4)
-                    batch_cancel = ui(gr.Button, value=L("web.cancel"), variant="stop", scale=1)
+                    batch_cancel = ui(gr.Button, value=L("web.cancel"), variant="secondary", scale=1)
                 batch_msg = gr.Markdown()
                 if LOCAL_FILES:
                     batch_videos = gr.State(None)
@@ -239,15 +304,18 @@ def build() -> gr.Blocks:
                         info="web.batch.local_info", lines=4)
                 else:
                     batch_videos = ui(gr.File, label=L("web.batch.videos"), file_count="multiple",
-                                      file_types=["video"], type="filepath")
+                                      file_types=["video"], type="filepath", elem_classes=["fg-compact"])
                     batch_local = gr.State("")
-                batch_table = ui(gr.Dataframe, headers=Late(batch_columns), label=L("web.batch.result"), interactive=False, wrap=True)
-                batch_files = ui(gr.File, label=L("web.output_funscript"), file_count="multiple")
-                batch_merged = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
-                with gr.Row(equal_height=True):
-                    batch_pick = ui(gr.Dropdown, [], label=L("web.batch.done_videos"), scale=4,
-                                             info=L("web.batch.done_info"))
-                    batch_open = ui(gr.Button, value=L("web.batch.open"), scale=1)
+                with gr.Column(visible=False) as batch_results:
+                    batch_table = ui(gr.Dataframe, headers=Late(batch_columns), label=L("web.batch.result"),
+                                     interactive=False, wrap=True)
+                    with gr.Row():
+                        batch_files = ui(gr.File, label=L("web.output_funscript"), file_count="multiple")
+                        batch_merged = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
+                    with gr.Row(elem_classes=["fg-bottom"]):
+                        batch_pick = ui(gr.Dropdown, [], label=L("web.batch.done_videos"), scale=4,
+                                        info=L("web.batch.done_info"))
+                        batch_open = ui(gr.Button, value=L("web.batch.open"), scale=1, min_width=140)
                 batch_jobs = gr.State()
 
             with ui(gr.Tab, label=L("web.tab.preview")):
@@ -276,23 +344,28 @@ def build() -> gr.Blocks:
                     with gr.Row():
                         pv_ref = pv_ref_ctl = ui(gr.File, label=L("web.pv.reference"),
                                                  file_types=[".funscript", ".json"], type="filepath", visible=False)
-                with gr.Row(equal_height=True):
+                with gr.Row(elem_classes=["fg-buttons"], equal_height=True):
+                    pv_btn = ui(gr.Button, value=L("web.pv.load"), variant="primary", scale=0, min_width=140)
+                    pv_whole = ui(gr.Button, value=L("web.pv.load_whole"), variant="secondary", scale=0, min_width=140)
+                    pv_cancel = ui(gr.Button, value=L("web.pv.cancel_load"), variant="secondary", scale=0, min_width=140)
+                with gr.Row(elem_classes=["fg-bottom"]):
                     pv_threshold = _control(BY_NAME["scene_threshold"])
-                    pv_btn = ui(gr.Button, value=L("web.pv.load"), variant="primary", scale=0)
-                    pv_whole = ui(gr.Button, value=L("web.pv.load_whole"), scale=0)
-                    pv_cancel = ui(gr.Button, value=L("web.pv.cancel_load"), variant="stop", scale=0)
-                    pv_rescene = ui(gr.Button, value=L("web.pv.rescene"), scale=0)
-                pv_player = gr.HTML(elem_id="pv-player")
+                    pv_rescene = ui(gr.Button, value=L("web.pv.rescene"), variant="secondary", scale=0, min_width=140)
+                pv_player = gr.HTML(elem_id="pv-player")  # outside the hidden column, see the 產生 tab
                 with gr.Row():
-                    pv_flip = ui(gr.Button, value=L("web.flip"), size="sm", scale=0)
-                    pv_save = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0)
-                    pv_msg = ui(gr.Markdown, value=L("web.pv.help"), elem_id="pv-msg")
-                pv_out = ui(gr.File, label=L("web.pv.out"), file_count="multiple")
-                pv_merged = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
-                pv_scenes = ui(gr.Dataframe,
-                    label=L("web.pv.scenes"),
-                    interactive=False, wrap=True,
-                )
+                    pv_flip = ui(gr.Button, value=L("web.flip"), size="sm", scale=0, min_width=100)
+                    pv_save = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0, min_width=100)
+                    pv_msg = gr.Markdown("", elem_id="pv-msg")
+                with ui(gr.Accordion, label=L("web.help"), open=False):
+                    ui(gr.Markdown, value=L("web.pv.help"))
+                with gr.Column(visible=False) as pv_results:
+                    with gr.Row():
+                        pv_out = ui(gr.File, label=L("web.pv.out"), file_count="multiple")
+                        pv_merged = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
+                    pv_scenes = ui(gr.Dataframe,
+                        label=L("web.pv.scenes"),
+                        interactive=False, wrap=True,
+                    )
                 pv_job = gr.State()
                 pv_t = gr.Number(visible=False)
                 pv_play = gr.Checkbox(visible=False)
@@ -336,20 +409,25 @@ def build() -> gr.Blocks:
                 ui(gr.Markdown, value=L("web.out.intro"))
                 out_status = gr.Markdown(output_status)
                 with gr.Row():
-                    out_refresh = ui(gr.Button, value=L("web.out.refresh"))
-                    out_open = ui(gr.Button, value=L("web.out.open"), visible=LOCAL_FILES)
-                    out_clear = ui(gr.Button, value=L("web.out.clear"), variant="stop")
+                    out_refresh = ui(gr.Button, value=L("web.out.refresh"), variant="secondary", size="sm", scale=0,
+                                     min_width=120)
+                    out_open = ui(gr.Button, value=L("web.out.open"), variant="secondary", size="sm", scale=0,
+                                  min_width=120, visible=LOCAL_FILES)
+                    out_clear = ui(gr.Button, value=L("web.out.clear"), variant="stop", size="sm", scale=0,
+                                   min_width=120)
                 with gr.Row(visible=False) as out_confirm_row:
                     ui(gr.Markdown, value=L("web.out.confirm_text"))
-                    out_confirm = ui(gr.Button, value=L("web.out.confirm"), variant="stop")
-                    out_cancel = ui(gr.Button, value=L("web.cancel"))
+                    out_confirm = ui(gr.Button, value=L("web.out.confirm"), variant="stop", size="sm", scale=0,
+                                     min_width=120)
+                    out_cancel = ui(gr.Button, value=L("web.cancel"), variant="secondary", size="sm", scale=0,
+                                    min_width=120)
                 out_msg = gr.Markdown()
                 out_list = gr.HTML(output_list_html)
 
             with ui(gr.Tab, label=L("web.tab.settings")):
                 set_lang = gr.Dropdown(i18n.choices(), value=i18n.current(), label=LANGUAGE_LABEL,
                                        info=t("web.set.lang_info"))
-                with gr.Accordion("AI API", open=False):
+                with gr.Accordion("AI API", open=True):
                     ui(gr.Markdown,
                         value=L("web.set.intro")
                     )
@@ -390,11 +468,11 @@ def build() -> gr.Blocks:
                         with gr.Row():
                             ollama_run = ui(gr.Button, value=L("web.ollama.run"), scale=2)
                             ollama_check = ui(gr.Button, value=L("web.ollama.check"))
-                            ollama_clear = ui(gr.Button, value=L("web.ollama.clear"), variant="stop")
+                            ollama_clear = ui(gr.Button, value=L("web.ollama.clear"), variant="stop", size="sm")
                         with gr.Row(visible=False) as ollama_confirm_row:
                             ui(gr.Markdown, value=L("web.ollama.clear_confirm"))
-                            ollama_confirm = ui(gr.Button, value=L("web.ollama.clear_yes"), variant="stop")
-                            ollama_cancel = ui(gr.Button, value=L("web.cancel"))
+                            ollama_confirm = ui(gr.Button, value=L("web.ollama.clear_yes"), variant="stop", size="sm")
+                            ollama_cancel = ui(gr.Button, value=L("web.cancel"), variant="secondary", size="sm")
                     with gr.Row():
                         set_test = ui(gr.Button, value=L("web.test_connection"))
                         set_save = ui(gr.Button, value=L("web.set.save"), variant="primary")
@@ -416,7 +494,7 @@ def build() -> gr.Blocks:
                         info=L("web.set.beside_info"))
                     with gr.Row():
                         out_save = ui(gr.Button, value=L("web.set.save_retention"), variant="primary")
-                        out_expire = ui(gr.Button, value=L("web.set.delete_expired"), variant="stop")
+                        out_expire = ui(gr.Button, value=L("web.set.delete_expired"), variant="stop", size="sm")
                     set_out_msg = gr.Markdown()
 
         if LOCAL_FILES:
@@ -447,6 +525,11 @@ def build() -> gr.Blocks:
         out_confirm.click(clear_outputs, outputs=[out_msg, *out_listing, out_confirm_row])
         # The keys are the names saved in _last_file; run() takes the values in this order after the two uploads.
         defaults = {k: c.value for k, c in form.items()}
+
+        def show_results(j):
+            """The 產生 tab's result column replaces its empty-state note once there is a job."""
+            return gr.update(visible=j is not None), gr.update(visible=j is None)
+
         # Fires on restore, reset and presets too, so the sliders follow the remembered switches.
         for switch, row in toggles:
             form[switch].change(lambda on: gr.update(visible=on), inputs=form[switch], outputs=row)
@@ -485,7 +568,7 @@ def build() -> gr.Blocks:
             run,
             inputs=[video, video_local, reference, job, *form.values()],
             outputs=[output_file, summary, plot, scenes, player, merged_file, job, flip_msg],
-        ).then(refresh_outputs, outputs=out_listing)
+        ).then(show_results, inputs=job, outputs=[gen_results, gen_empty]).then(refresh_outputs, outputs=out_listing)
         cancel_btn.click(cancel_run, outputs=run_msg, queue=False)
         batch_btn.click(remember, inputs=list(form.values()), queue=False)
         batch_btn.click(lambda: "", outputs=batch_msg, queue=False)
@@ -493,10 +576,12 @@ def build() -> gr.Blocks:
             run_batch_ui,
             inputs=[batch_videos, batch_local, *form.values()],
             outputs=[batch_table, batch_files, batch_merged, batch_msg, batch_jobs, batch_pick],
-        ).then(refresh_outputs, outputs=out_listing)
+        ).then(lambda rows: gr.update(visible=rows is not None and len(rows) > 0), inputs=batch_table,
+               outputs=batch_results).then(refresh_outputs, outputs=out_listing)
         batch_cancel.click(cancel_run, outputs=batch_msg, queue=False)
         batch_open.click(open_batch_job, inputs=[batch_jobs, batch_pick],
-                         outputs=[output_file, summary, plot, scenes, player, merged_file, job, flip_msg, video, video_local, tabs])
+                         outputs=[output_file, summary, plot, scenes, player, merged_file, job, flip_msg, video, video_local, tabs]
+                         ).then(show_results, inputs=job, outputs=[gen_results, gen_empty])
         if LOCAL_FILES:
             drops = [video_local, reference, batch_local, pv_video, pv_script, pv_ref, pv_axes, tool_in, tool_out, pv_msg]
             context = [batch_local, pv_auto, tool_auto]
@@ -531,14 +616,20 @@ def build() -> gr.Blocks:
         for button in (tool_merge, tool_split):
             button.click(tool_run, inputs=[tool_plan, tool_where, tool_out, tool_keep],
                          outputs=[tool_result, tool_files]).success(tool_cleared, outputs=[tool_in, *tool_inspected])
+
+        def show_preview(j):
+            return gr.update(visible=j is not None)
+
         pv_outputs = [pv_player, pv_job, pv_out, pv_merged, pv_msg, pv_scenes]
         pv_js = _PLAYER_TIME_JS.format(id="pv-player")
         if not LOCAL_FILES:
             pv_video.upload(preview_video_uploaded, inputs=pv_video, outputs=[pv_video, pv_script, pv_msg])
         pv_btn.click(preview_files, inputs=[pv_video, pv_script, pv_ref, use_reference, pv_threshold, pv_axes],
-                     outputs=pv_outputs)
+                     outputs=pv_outputs).then(
+            show_preview, inputs=pv_job, outputs=pv_results)
         pv_whole.click(preview_files_whole, inputs=[pv_video, pv_script, pv_ref, use_reference, pv_threshold, pv_axes],
-                       outputs=pv_outputs)
+                       outputs=pv_outputs).then(
+            show_preview, inputs=pv_job, outputs=pv_results)
         pv_cancel.click(preview_cancel, outputs=pv_msg, queue=False)
         # The threshold goes between the job and the player's values: the JS passes the extra inputs through.
         pv_rescene_js = """(job, threshold, t, play, edits) => {{

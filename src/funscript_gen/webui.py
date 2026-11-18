@@ -1578,6 +1578,7 @@ def create_app(cleanup_file: str | Path | None = None, last_file: str | Path | N
         return FileResponse(path)  # honours Range requests, so the player can seek
 
     return gr.mount_gradio_app(app, demo, path="/", allowed_paths=[str(OUTPUT_DIR)], css=SEGMENTED_CSS + UI_CSS,
+                               theme=THEME, footer_links=[],  # no "Use via API / Built with Gradio / Settings" links
                                js=UI_JS if LOCAL_FILES else None)
 
 
@@ -1614,5 +1615,5 @@ def launch(host: str = "127.0.0.1", port: int = 7860, cleanup_file: str | Path |
 
 # The page itself (components and wiring) is in webui_layout.py; it takes its handlers from this module when built.
 from funscript_gen.webui_layout import (  # noqa: E402,F401 - the names stay reachable here (app.py, the tests)
-    LANGUAGE_LABEL, SEGMENTED_CSS, SETTINGS_TAB_GROUPS, UI_CSS, UI_JS, build, path_row, settings_form,
+    LANGUAGE_LABEL, OPEN_GROUPS, SEGMENTED_CSS, SETTINGS_TAB_GROUPS, THEME, UI_CSS, UI_JS, build, path_row, settings_form,
 )

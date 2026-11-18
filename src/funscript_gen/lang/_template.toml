@@ -435,9 +435,21 @@ name = ""
 # zh-TW: 動作偵測
 # en: Motion detection
 "group.motion" = ""
-# zh-TW: 輸出
-# en: Output
+# zh-TW: 輸出範圍與幅度
+# en: Output range & amplitude
 "group.output" = ""
+# zh-TW: 方向判斷
+# en: Direction
+"group.direction" = ""
+# zh-TW: 節奏與頻率
+# en: Rhythm & frequency
+"group.rhythm" = ""
+# zh-TW: 動作形狀
+# en: Stroke shape
+"group.shape" = ""
+# zh-TW: 多軸輸出
+# en: Multi-axis
+"group.multiaxis" = ""
 # zh-TW: 運算裝置（GPU／CPU）
 # en: Compute device (GPU / CPU)
 "group.device" = ""
@@ -1307,9 +1319,18 @@ name = ""
 # zh-TW: 還原預設設定
 # en: Restore default settings
 "web.gen.reset" = ""
-# zh-TW: ### 預覽\n播放影片時同步顯示腳本；灰線是參考腳本、虛線是鏡頭切換。點一下播放器後可用鍵盤操作。
-# en: ### Preview\nThe script is shown in step with the video; the grey line is the reference script, dashed lines are scene cuts. Click the player once to use the keyboard.
+# zh-TW: ### 預覽\n播放時同步顯示腳本（灰線是參考腳本，虛線是鏡頭切換）。
+# en: ### Preview\nThe script plays in step with the video (grey line: reference script, dashed lines: scene cuts).
 "web.gen.preview_title" = ""
+# zh-TW: 選擇影片並按「產生 funscript」，預覽、下載檔案與分析結果會顯示在這裡。
+# en: Choose a video and press “Generate funscript”; the preview, the files to download and the analysis appear here.
+"web.gen.empty" = ""
+# zh-TW: 操作說明
+# en: How to use
+"web.help" = ""
+# zh-TW: 從影片自動產生 funscript 腳本
+# en: Generate funscripts from video automatically
+"web.header.tagline" = ""
 # zh-TW: 反轉
 # en: Flip
 "web.flip" = ""
