@@ -20,7 +20,7 @@ Double-click FunscriptGen.exe.
 
 - In the Generate tab: drop a video on the box or press "Choose…" to pick one (it is read as it is, with no upload;
   pasting the path works too), then press "Generate funscript".
-- The Batch and Preview tabs read files directly as well. With "Fill in the file of the same name" on in the Preview
+- The Batch and Edit tabs read files directly as well. With "Fill in the file of the same name" on in the Edit
   tab, choosing a video fills in the funscript of the same name in its folder, and choosing a funscript fills in the
   video of the same name; the files of the other axes of a multi-axis script (video.roll.funscript etc.) come with it.
 - The Tools tab merges the files of the axes of a multi-axis script into one file, or splits a file with several

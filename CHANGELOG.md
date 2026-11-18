@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 預覽分頁改為編輯分頁（commit: `Turn the preview tab into an edit tab`）
+- 目的：反轉與編輯功能分散在「產生」與「預覽」兩處（成對重複的處理函式），「上下顛倒」和「反轉」範圍衝突，編輯器也放不進一個視窗。
+- 修改：「預覽」分頁改名「編輯」，「產生」分頁只預覽並以「編輯」按鈕交給它；新增 `EditSession` 取代重複的處理函式；播放器改成側欄版面（鏡頭卡、編輯工具、鏡頭清單、儲存）、反轉此鏡頭（V）固定範圍、上一步／下一步、所有修改按「儲存」才寫入；`M` 只作用於選取的點；批次的「開啟」直接開到編輯分頁；`iframe()` 加流水號避免相同內容不替換；`web.pv.axes_loaded` 等文字、README、語言包同步。
+- 驗證：`uv run pytest` 571 通過；Playwright 實測 1366×768／1920×1080 版面與操作；不涉及偵測／輸出，未跑驗證。
+
 ## 2026-11-18 — 修正頁首標題可以捲動（commit: `Keep the web UI header from scrolling`）
 - 目的：改版後左上角的「funscript-gen」標題可以上下捲動。
 - 修改：Gradio 的 Markdown 區塊是 `overflow: auto`，標題的行高（1.5rem × 1.3）四捨五入後比區塊高約 1px，就成了可捲動區域；`webui_layout.UI_CSS` 讓頁首的三個區塊 `overflow: visible`。

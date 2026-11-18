@@ -6,6 +6,7 @@ Produces a self-contained HTML document; the web UI embeds it in an <iframe srcd
 from __future__ import annotations
 
 import html
+import itertools
 import json
 import re
 
@@ -14,6 +15,89 @@ from funscript_gen.export.funscript import Funscript
 from funscript_gen.multiaxis import AXIS_IDS, MAIN_AXIS
 
 AXIS_STRIP_PX = 62  # what one axis strip adds to the player: its canvas (58 px) and the gap
+
+_AXISBOX = r"""<label id="axisbox" style="display:none" title="@@preview.axis_title@@">@@preview.axis@@ <select id="axissel"></select>
+      <span class="multi">@@preview.axis_keys@@</span></label>"""
+
+# The read-only player (the 產生 tab): the scene and its navigation in the info line.
+_SCENEBAR = r"""<span>@@preview.scene@@ <b id="iscene">-</b><span id="icheck"></span></span>
+    <span id="scenenav" title="@@preview.scenenav_title@@">
+      <button class="small" id="prevscene">@@preview.prev_scene@@</button> <button class="small" id="nextscene">@@preview.next_scene@@</button>
+      @@preview.scene_keys@@</span>
+    <button id="nextcheck" title="@@preview.nextcheck_title@@">@@preview.nextcheck@@</button>
+    __AXISBOX__"""
+
+# The editing player (the 編輯 tab): a side panel with the scene, the editing tools, the scene list and saving.
+_SIDE = r"""<aside id="side">
+ <div id="sidemain">
+  <section class="card" id="cardscene">
+    <div class="head"><b>@@preview.scene@@ <span id="iscene">-</span></b><span class="muted" id="iscenetime"></span><span id="icheck"></span></div>
+    <div id="sceneinfo"></div>
+    <details id="scenemore"><summary>@@preview.more@@</summary><div id="sceneinfomore"></div></details>
+    <div class="row">
+      <button class="primary" id="flipscene" title="@@preview.flipscene_title@@">@@preview.flipscene@@</button>
+      <span id="scenenav" title="@@preview.scenenav_title@@">
+        <button class="small" id="prevscene" title="@@preview.prev_scene@@">◀</button><button class="small" id="nextscene" title="@@preview.next_scene@@">▶</button></span>
+      <button id="nextcheck" title="@@preview.nextcheck_title@@">@@preview.nextcheck@@</button>
+    </div>
+  </section>
+  <section class="card" id="cardedit">
+    <div class="row">
+      <label title="@@preview.edit_title@@"><input type="checkbox" id="editon"> @@preview.edit@@</label>
+      <button class="small" id="undo" title="@@preview.undo_title@@">@@preview.undo@@</button>
+      <button class="small" id="redo" title="@@preview.redo_title@@">@@preview.redo@@</button>
+      __AXISBOX__
+    </div>
+    <div class="row" id="axistools" style="display:none">
+      <button class="small" id="follow" title="@@preview.follow_title@@">@@preview.follow@@</button>
+      <button class="small" id="neutral" title="@@preview.neutral_title@@">@@preview.neutral@@</button>
+      <button class="small" id="fillmain" title="@@preview.fillmain_title@@">@@preview.fillmain@@</button>
+      <button class="small" id="relink" title="@@preview.relink_title@@" style="display:none">@@preview.relink@@</button>
+    </div>
+    <div class="row">
+      <span title="@@preview.scale_title@@">@@preview.scale@@
+        <button class="small" id="scaledown">−</button><button class="small" id="scaleup">+</button><b id="iscale"></b></span>
+      <button class="small" id="mirror" title="@@preview.mirror_title@@">@@preview.mirror@@</button>
+    </div>
+    <div class="row" title="@@preview.peaks_title@@">
+      @@preview.top@@ <input type="number" id="topval" min="0" max="100" value="100"><button class="small" id="settop">@@preview.set@@</button>
+      @@preview.bottom@@ <input type="number" id="botval" min="0" max="100" value="0"><button class="small" id="setbot">@@preview.set@@</button>
+    </div>
+    <div id="note" role="status"></div>
+  </section>
+  <section class="card" id="cardlist">
+    <div class="head"><b>@@preview.scenes@@</b><span class="muted" id="scenecount"></span></div>
+    <div id="scenelist"></div>
+  </section>
+ </div>
+ <div id="sidefoot">
+  <section class="card" id="cardsave">
+    <div class="row"><button class="primary" id="save" title="@@preview.save_title@@">@@preview.save@@</button><span id="iedit"></span>
+      <button class="small" id="keysbtn" style="margin-left:auto">@@preview.keys_title@@</button></div>
+  </section>
+  <div id="keypop" hidden>
+    <div id="help">
+      <span>@@preview.help.select@@</span>
+      <span>@@preview.help.move@@</span>
+      <span>@@preview.help.add@@</span>
+      <span>@@preview.help.delete@@</span>
+      <span>@@preview.help.position@@</span>
+      <span>@@preview.help.size@@</span>
+      <span>@@preview.help.peaks@@</span>
+      <span>@@preview.help.scope@@</span>
+      <span>@@preview.help.flip@@</span>
+      <span>@@preview.help.scenes@@</span>
+      <span>@@preview.help.mirror@@</span>
+      <span class="multi">@@preview.help.axes@@</span>
+      <span class="multi">@@preview.help.axis_tools@@</span>
+      <span class="multi">@@preview.help.axis_snap@@</span>
+      <span>@@preview.help.undo@@</span>
+      <span>@@preview.help.save@@</span>
+    </div>
+  </div>
+ </div>
+</aside>"""
+
 
 _PLAYER = r"""<!doctype html>
 <html lang="__LANG__">
@@ -25,16 +109,18 @@ _PLAYER = r"""<!doctype html>
 :root {
   --bg: #ffffff; --panel: #f4f4f5; --text: #18181b; --muted: #71717a; --grid: #d4d4d8;
   --line: #ea580c; --axis: #2563eb; --ref: #52525b; --cursor: #dc2626; --scene: #a1a1aa; --fill: #ea580c;
-  --check: rgba(234, 179, 8, .22); --checkline: #ca8a04;
+  --check: rgba(234, 179, 8, .22); --checkline: #ca8a04; --accent: #4f46e5; --accent-text: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #0b0f19; --panel: #1f2937; --text: #e5e7eb; --muted: #9ca3af; --grid: #374151;
           --line: #fb923c; --axis: #60a5fa; --ref: #9ca3af; --cursor: #f87171; --scene: #6b7280; --fill: #fb923c;
-          --check: rgba(250, 204, 21, .18); --checkline: #facc15; }
+          --check: rgba(250, 204, 21, .18); --checkline: #facc15; --accent: #6366f1; }
 }
 * { box-sizing: border-box; }
+html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; }
 #wrap { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+#main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 #top { display: flex; gap: 6px; align-items: stretch; }
 #vwrap { flex: 1; min-width: 0; position: relative; display: flex; }
 #video { width: 100%; max-height: calc(100vh - 380px - __AXH__px);  /* the iframe grows with the axis strips: the video does not */ background: #000; border-radius: 6px; }
@@ -57,23 +143,70 @@ canvas.axis { height: 58px; }
              border-radius: 4px; padding: 0 8px; cursor: pointer; }
 #icheck { color: var(--checkline); font-weight: 600; }
 #iedit { color: var(--cursor); font-weight: 600; }
-#info button.small { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--grid);
-                     border-radius: 4px; padding: 0 6px; cursor: pointer; }
-#info input[type=number] { font: inherit; width: 3.5em; color: var(--text); background: var(--panel);
-                           border: 1px solid var(--grid); border-radius: 4px; padding: 0 2px; }
-#help { display: none; flex-wrap: wrap; gap: 4px 16px; padding: 4px 8px; border: 1px solid var(--line);
-        border-radius: 6px; font-variant-numeric: tabular-nums; }
-body.editing #help { display: flex; }
+button.small { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--grid);
+               border-radius: 4px; padding: 0 6px; cursor: pointer; }
+input[type=number] { font: inherit; width: 3.5em; color: var(--text); background: var(--panel);
+                     border: 1px solid var(--grid); border-radius: 4px; padding: 0 2px; }
+#help { display: flex; flex-direction: column; gap: 3px; padding: 2px 0; font-variant-numeric: tabular-nums; }
 .multi { display: none; }
 body.axes-on .multi { display: inline; }
-#info select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--grid);
-               border-radius: 4px; padding: 0 2px; }
+select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--grid);
+         border-radius: 4px; padding: 0 2px; max-width: 100%; }
 body.editing #timeline { outline: 2px solid var(--line); cursor: crosshair; }
 body.editing #bar { cursor: ns-resize; }
+/* The editing layout: everything in one window (the page gives the iframe the window's height). The video takes
+   what the timeline, the strips and the info line leave; the side panel scrolls inside itself when it is too tall. */
+body.edit { overflow: hidden; }
+body.edit #wrap { display: grid; grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: minmax(0, 1fr); height: 100vh; gap: 8px; }
+body.edit #main { min-height: 0; }
+body.edit #top { flex: 1 1 0; min-height: 100px; }
+body.edit #vwrap { min-height: 0; }
+body.edit #video { height: 100%; max-height: none; min-height: 0; object-fit: contain; }
+body.edit #timeline { height: clamp(100px, 26vh, 190px); flex: none; }
+body.edit #overview, body.edit canvas.axis { flex: none; }
+#side { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; }
+/* The scenes and tools scroll inside themselves when the window is low; saving and the keys stay at the bottom. */
+#sidemain { display: flex; flex-direction: column; gap: 6px; flex: 1 1 0; min-height: 0; overflow-y: auto; }
+#sidefoot { display: flex; flex-direction: column; gap: 6px; flex: none; position: relative; }
+#side { position: relative; }
+.card { background: var(--panel); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; flex: none; }
+.card .row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.card .head { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.card button, .card select { min-height: 24px; }
+button.primary { font: inherit; font-weight: 600; color: var(--accent-text); background: var(--accent); border: 0;
+                 border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button.primary:disabled { opacity: .5; cursor: default; }
+button.primary.dirty { background: var(--cursor); }
+#sceneinfo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 8px; font-size: 12px; }
+#sceneinfo span { color: var(--muted); white-space: nowrap; }
+#sceneinfo b { text-align: right; font-weight: 500; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#cardlist { flex: 1 1 84px; min-height: 84px; }
+#scenelist { position: relative; flex: 1; min-height: 0; overflow-y: auto; border-radius: 4px; }
+.srow { display: flex; gap: 8px; align-items: center; padding: 1px 4px; cursor: pointer; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.srow:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.srow.cur { background: color-mix(in srgb, var(--accent) 24%, transparent); font-weight: 600; }
+.srow .sn { min-width: 3.2em; }
+.srow .sf { flex: 1; color: var(--checkline); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow.flipped .sf { color: var(--cursor); }
+.srow button { padding: 0 5px; line-height: 1.1; min-height: 18px !important; }
+#note { color: var(--checkline); font-weight: 600; }
+#note:empty { display: none; }
+/* The keys: a popover over the side panel, above the save bar (Esc, a click elsewhere or the button closes it). */
+#keypop { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: min(70vh, 460px); overflow-y: auto;
+          background: var(--bg); border: 1px solid var(--grid); border-radius: 8px; padding: 6px 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); }
+#keypop[hidden] { display: none; }
+#scenemore summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+#scenemore { font-size: 12px; }
+#sceneinfomore { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 8px; }
+#sceneinfomore span { color: var(--muted); white-space: nowrap; }
+#sceneinfomore b { text-align: right; font-weight: 500; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card .row input[type=number] { width: 3.8em; }
+.muted { color: var(--muted); }
 </style>
 </head>
-<body>
+<body class="__BODYCLS__">
 <div id="wrap">
+<div id="main">
   <div id="top">
     <div id="vwrap"><video id="video" controls preload="metadata" src="__VIDEO__"></video><canvas id="roi"></canvas></div>
     <div id="bar" title="@@preview.bar_title@@"><div id="barfill"></div><div id="barref"></div><div id="barval">-</div></div>
@@ -84,60 +217,26 @@ body.editing #bar { cursor: ns-resize; }
   <canvas id="overview" title="@@preview.overview_title@@"></canvas>
   <div id="info">
     <span>@@preview.time@@ <b id="itime">0:00.000</b></span>
-    <span>@@preview.scene@@ <b id="iscene">-</b><span id="icheck"></span></span>
-    <span id="scenenav" title="@@preview.scenenav_title@@">
-      <button class="small" id="prevscene">@@preview.prev_scene@@</button> <button class="small" id="nextscene">@@preview.next_scene@@</button>
-      @@preview.scene_keys@@</span>
-    <button id="nextcheck" title="@@preview.nextcheck_title@@">@@preview.nextcheck@@</button>
-    <label title="@@preview.edit_title@@">
-      <input type="checkbox" id="editon"> @@preview.edit@@<span id="iedit"></span></label>
-    <label id="axisbox" style="display:none" title="@@preview.axis_title@@">@@preview.axis@@ <select id="axissel"></select>
-      <span class="multi">@@preview.axis_keys@@</span></label>
-    <span id="axistools" style="display:none">
-      <button class="small" id="follow" title="@@preview.follow_title@@">@@preview.follow@@</button>
-      <button class="small" id="neutral" title="@@preview.neutral_title@@">@@preview.neutral@@</button>
-      <button class="small" id="fillmain" title="@@preview.fillmain_title@@">@@preview.fillmain@@</button>
-      <button class="small" id="relink" title="@@preview.relink_title@@" style="display:none">@@preview.relink@@</button></span>
-    <span title="@@preview.scale_title@@">@@preview.scale@@
-      <button class="small" id="scaledown">−</button><button class="small" id="scaleup">+</button>
-      @@preview.scale_keys@@<b id="iscale"></b></span>
-    <span title="@@preview.mirror_title@@">
-      <button class="small" id="mirror">@@preview.mirror@@</button> @@preview.mirror_keys@@</span>
-    <span title="@@preview.peaks_title@@">
-      @@preview.top@@ <input type="number" id="topval" min="0" max="100" value="100"> <button class="small" id="settop">@@preview.set@@</button>
-      @@preview.bottom@@ <input type="number" id="botval" min="0" max="100" value="0"> <button class="small" id="setbot">@@preview.set@@</button></span>
+    __SCENEBAR__
+    <span>@@preview.position@@ <b id="ipos">-</b></span>
+    <span>@@preview.speed@@ <b id="ispeed">-</b> @@preview.speed_unit@@</span>
+    <span>@@preview.actions@@ <b id="icount">__COUNT__</b></span>
+    <span>@@preview.window@@ <b id="iwin">10</b> @@preview.seconds@@</span>
     <span title="@@preview.rate@@">@@preview.rate@@
       <button class="small" id="slower">−</button> <b id="irate">1×</b> <button class="small" id="faster">+</button>
       @@preview.rate_keys@@</span>
     <label id="roilabel" title="@@preview.roi_title@@">
       <input type="checkbox" id="roion" checked> @@preview.roi@@<b id="iroi"></b></label>
-    <span>@@preview.position@@ <b id="ipos">-</b></span>
-    <span>@@preview.speed@@ <b id="ispeed">-</b> @@preview.speed_unit@@</span>
-    <span>@@preview.actions@@ <b id="icount">__COUNT__</b></span>
-    <span>@@preview.window@@ <b id="iwin">10</b> @@preview.seconds@@</span>
     <span>@@preview.keys@@</span>
   </div>
-  <div id="help">
-    <b>@@preview.help.edit@@</b>
-    <span>@@preview.help.select@@</span>
-    <span>@@preview.help.move@@</span>
-    <span>@@preview.help.add@@</span>
-    <span>@@preview.help.delete@@</span>
-    <span>@@preview.help.position@@</span>
-    <span>@@preview.help.size@@</span>
-    <span>@@preview.help.peaks@@</span>
-    <span>@@preview.help.scope@@</span>
-    <span>@@preview.help.mirror@@</span>
-    <span class="multi">@@preview.help.axes@@</span>
-    <span class="multi">@@preview.help.axis_tools@@</span>
-    <span class="multi">@@preview.help.axis_snap@@</span>
-    <span>@@preview.help.undo@@</span>
-    <span>@@preview.help.save@@</span>
-  </div>
+</div>
+__SIDE__
 </div>
 <script>
 const DATA = __DATA__;
 const I18N = __I18N__;  // the language pack's preview.js.* texts
+const EDITABLE = DATA.editable;  // the 編輯 tab's player; the 產生 tab's only shows (its page has none of the editing controls)
+const $ = id => document.getElementById(id) || document.createElement("span");  // a control the page does not have: a stand-in
 function T(key, p) { let s = I18N[key] || key; for (const k in p || {}) s = s.split("{" + k + "}").join(p[k]); return s; }
 // The axes of the script: the main one (L0) and the others, in the order of DATA.catalog. One of them is the current
 // axis: its actions (`acts`) are in the timeline and the editing tools work on them; the others are strips.
@@ -146,10 +245,12 @@ const MAIN = "L0", multi = DATA.axes.length > 0;
 const axisInfo = [{ id: MAIN, label: DATA.main_label.slice(MAIN.length + 1), actions: L0, manual: false }, ...DATA.axes];
 for (const a of axisInfo) a.orig = JSON.stringify(a.actions);  // to tell an axis that was edited from one that was edited back
 let acts = L0, curId = MAIN;  // acts: the current axis's action array, changed in place, never replaced
+let flipSet = new Set(sceneList.filter(x => x.flipped).map(x => x.i)), savedFlip = new Set(flipSet);  // the scenes flipped now, and as saved
+const isFlipped = x => flipSet.has(x.i);
 const checks = sceneList.filter(x => (x.check || x.unsure) && !x.flipped);  // possibly upside down or no evidence for the direction, not flipped since
 const hasRegions = sceneList.some(x => x.region);
-const video = document.getElementById("video");
-const tl = document.getElementById("timeline"), ov = document.getElementById("overview");
+const video = $("video");
+const tl = $("timeline"), ov = $("overview");
 let axCanvas = Array.from(document.querySelectorAll("canvas.axis"));  // one strip per axis that is not the current one
 let stripAxes = axisInfo.slice(1);  // the axes the strips show, in the same order
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -175,9 +276,10 @@ function sceneEnd(s) {
 }
 const queue = [...checks.filter(x => x.check), ...checks.filter(x => !x.check)];  // scenes with evidence against the direction first, then those with none
 function nextCheck() {  // the next scene in the queue after the one playing (the first when it is not in it), wrapping around
-  if (!queue.length) return;
-  const k = queue.indexOf(sceneAt(video.currentTime * 1000));
-  const s = queue[(k + 1) % queue.length];
+  const open = queue.filter(x => !isFlipped(x));  // one flipped since is done with
+  if (!open.length) return;
+  const k = open.indexOf(sceneAt(video.currentTime * 1000));
+  const s = open[(k + 1) % open.length];
   video.currentTime = s.at / 1000;
   video.play().catch(() => {});
 }
@@ -256,7 +358,7 @@ function drawTimeline(t) {
     g.fillText(axisTitle(curAxis()) + (editing ? T("preview.js.editing") : ""), 30, 12);
   }
   g.fillStyle = css("--check");
-  for (const s of checks) { const a = x(s.at), b = x(sceneEnd(s)); if (b > 0 && a < w) g.fillRect(a, 0, b - a, h); }
+  for (const s of checks) { if (isFlipped(s)) continue; const a = x(s.at), b = x(sceneEnd(s)); if (b > 0 && a < w) g.fillRect(a, 0, b - a, h); }
   g.setLineDash([4, 4]); g.strokeStyle = css("--scene");
   for (const s of scenes) if (s > t0 && s < t1) { g.beginPath(); g.moveTo(x(s), 0); g.lineTo(x(s), h); g.stroke(); }
   g.setLineDash([]);
@@ -345,13 +447,13 @@ function drawOverview(t) {
   g.clearRect(0, 0, w, h);
   g.drawImage(heat.canvas, 0, 0, w, h);
   g.fillStyle = css("--checkline");
-  for (const s of checks) { const a = s.at / dur * w; g.fillRect(a, 0, Math.max(2, sceneEnd(s) / dur * w - a), 4); }
+  for (const s of checks) { if (isFlipped(s)) continue; const a = s.at / dur * w; g.fillRect(a, 0, Math.max(2, sceneEnd(s) / dur * w - a), 4); }
   g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(t / dur * w - windowS * 500 / dur * w, 0, windowS * 1000 / dur * w, h);
   g.strokeStyle = css("--cursor"); g.lineWidth = 2;
   g.beginPath(); g.moveTo(t / dur * w, 0); g.lineTo(t / dur * w, h); g.stroke();
 }
 
-const roiCanvas = document.getElementById("roi"), roiOn = document.getElementById("roion");
+const roiCanvas = $("roi"), roiOn = $("roion");
 function regionsAt(sc, t) {  // [[box 0..1 or null = whole frame, label, in use], ...] of the scene at t
   const r = sc && sc.region;
   if (!r) return [];
@@ -383,7 +485,7 @@ function drawRegions(t) {
   roiCanvas.style.display = show ? "block" : "none";
   const sc = sceneAt(t), shown = show ? regionsAt(sc, t) : [], ax = show && sc && sc.region ? sc.region.axis : null;
   const rotNow = ax ? rotAt(ax, t) : null;
-  document.getElementById("iroi").textContent = shown.length
+  $("iroi").textContent = shown.length
     ? T("preview.js.colon") + shown.filter(x => x[2]).map(x => x[1] + (x[0] ? "" : T("preview.js.whole_frame"))).join("")
       + (ax ? " · " + axisText(ax) + (rotNow ? " · " + rotText(rotNow) : "") : "") : "";
   if (!show) return;
@@ -434,7 +536,58 @@ function drawRegions(t) {
     label(rotText(rotNow), rotNow.l, "#ffd400");
   }
 }
-const fill = document.getElementById("barfill"), refm = document.getElementById("barref"), val = document.getElementById("barval");
+// The side panel (the editing player): the scene playing, with what is known about it, and the list of the scenes.
+let shownScene;  // the scene the panel shows (undefined: none yet)
+const sceneRows = [];
+const clock = ms => fmt(ms).replace(/\.\d+$/, "");
+function buildScenes() {
+  const box = $("scenelist");
+  for (const x of sceneList) {
+    const row = document.createElement("div"), n = document.createElement("span"), at = document.createElement("span");
+    const flag = document.createElement("span"), flip = document.createElement("button");
+    row.className = "srow"; n.className = "sn"; flag.className = "sf"; flip.className = "small";
+    n.textContent = "#" + x.i; at.textContent = clock(x.at); flip.textContent = "⇅"; flip.title = T("preview.js.flip_row");
+    flip.addEventListener("click", e => { e.stopPropagation(); flipScene(x); });
+    row.addEventListener("click", () => { video.currentTime = x.at / 1000; });
+    row.append(n, at, flag, flip); box.append(row);
+    sceneRows.push({ x, row, flag });
+  }
+  $("scenecount").textContent = T("preview.js.scene_count", { n: sceneList.length });
+}
+function showScenes() {  // the marks of the rows: flipped, to check, no evidence for the direction
+  for (const r of sceneRows) {
+    const flipped = isFlipped(r.x);
+    r.row.classList.toggle("flipped", flipped);
+    r.flag.textContent = flipped ? T("preview.js.flipped_short") : r.x.check ? T("preview.js.check_short") : r.x.unsure ? T("preview.js.unsure_short") : "";
+  }
+}
+function showScene(sc) {  // the scene playing changed
+  const box = $("sceneinfo"), info = (sc && DATA.scene_info[sc.i]) || {};
+  $("iscenetime").textContent = sc ? clock(sc.at) + " – " + clock(sceneEnd(sc)) : "";
+  box.textContent = ""; $("sceneinfomore").textContent = "";
+  Object.keys(info).forEach((k, n) => {  // the first rows are always shown, the rest are under the details toggle
+    const a = document.createElement("span"), b = document.createElement("b");
+    a.textContent = k; b.textContent = info[k]; b.title = info[k];
+    (n < DATA.info_main ? box : $("sceneinfomore")).append(a, b);
+  });
+  $("scenemore").style.display = Object.keys(info).length > DATA.info_main ? "" : "none";
+  const list = $("scenelist");
+  sceneRows.forEach(r => r.row.classList.toggle("cur", r.x === sc));
+  const cur = sceneRows.find(r => r.x === sc);
+  if (cur && (cur.row.offsetTop < list.scrollTop || cur.row.offsetTop + cur.row.offsetHeight > list.scrollTop + list.clientHeight))
+    list.scrollTop = cur.row.offsetTop - list.clientHeight / 2;
+}
+if (EDITABLE) { buildScenes(); showScenes(); }
+if (EDITABLE) {  // the keys popover, and whether the scene details are open (remembered)
+  const pop = $("keypop"), more = $("scenemore");
+  const closeKeys = () => { pop.hidden = true; };
+  $("keysbtn").addEventListener("click", e => { e.stopPropagation(); pop.hidden = !pop.hidden; });
+  document.addEventListener("click", e => { if (!pop.contains(e.target)) closeKeys(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeKeys(); }, true);
+  try { more.open = localStorage.getItem("funscript-gen-scene-more") === "1"; } catch (_) {}
+  more.addEventListener("toggle", () => { try { localStorage.setItem("funscript-gen-scene-more", more.open ? "1" : "0"); } catch (_) {} });
+}
+const fill = $("barfill"), refm = $("barref"), val = $("barval");
 function frame() {
   if (!tl.getBoundingClientRect().width) { requestAnimationFrame(frame); return; }  // hidden (other tab): nothing to draw
   const t = video.currentTime * 1000;
@@ -442,14 +595,15 @@ function frame() {
   fill.style.height = p === null ? "0" : p + "%";
   val.textContent = p === null ? "-" : Math.round(p);
   if (rp !== null) { refm.style.display = "block"; refm.style.bottom = `calc(${rp}% - 1px)`; } else refm.style.display = "none";
-  document.getElementById("itime").textContent = fmt(t);
-  document.getElementById("ipos").textContent = p === null ? "-" : Math.round(p) + (rp !== null ? T("preview.js.reference", {n: Math.round(rp)}) : "");
-  document.getElementById("ispeed").textContent = Math.round(speedAt(acts, t));
-  document.getElementById("icount").textContent = acts.length;
+  $("itime").textContent = fmt(t);
+  $("ipos").textContent = p === null ? "-" : Math.round(p) + (rp !== null ? T("preview.js.reference", {n: Math.round(rp)}) : "");
+  $("ispeed").textContent = Math.round(speedAt(acts, t));
+  $("icount").textContent = acts.length;
   const sc = sceneAt(t);
-  document.getElementById("iscene").textContent = sc === null ? "-" : sc.i + (sc.flipped ? T("preview.js.flipped") : "");
-  document.getElementById("icheck").textContent = sc !== null && checks.includes(sc) ? T(sc.check ? "preview.js.check" : "preview.js.unsure") : "";
-  document.getElementById("iscale").textContent =
+  $("iscene").textContent = sc === null ? "-" : sc.i + (isFlipped(sc) ? T("preview.js.flipped") : "");
+  $("icheck").textContent = sc !== null && checks.includes(sc) && !isFlipped(sc) ? T(sc.check ? "preview.js.check" : "preview.js.unsure") : "";
+  if (sc !== shownScene) { shownScene = sc; showScene(sc); }
+  $("iscale").textContent =
     scaled && scaled.at === dirty && scaled.key === target().key ? ` ×${scaled.factor.toFixed(2)}` : "";
   drawTimeline(t); drawAxes(t); drawOverview(t); drawRegions(t);
   requestAnimationFrame(frame);
@@ -459,23 +613,43 @@ function frame() {
 // the page around the player (the 儲存編輯 / 反轉 buttons), or null when nothing changed.
 // The selection is a set of the action objects themselves, so it survives the inserts and deletes around it.
 let editing = false, selected = new Set(), drag = null, band = null, pan = null, barDrag = null, held = false, dirty = 0;
-// touched: the axes edited since the player was made; relinked: those given back to the automatic derivation. undo is
-// shared by all the axes: each entry has the axis, its actions before the edit and whether it was relinked ({axis,
-// added} for an axis added: undoing it removes the axis).
-const undo = [], touched = new Set(), relinked = new Set(), editOn = document.getElementById("editon");
-function edited(axis = curId) {  // axis: the one that changed (null: none did, only a flag)
-  dirty++; heat = null;
+// touched: the axes edited since the player was made or saved; relinked: those given back to the automatic derivation.
+// undo and redo are shared by all the axes: each entry is a state before (or after) an edit: the axis, its actions,
+// whether it was relinked, the scenes flipped, whether the main axis was edited by hand and the count of edits
+// ({axis, added} for an axis added: undoing it removes the axis). handMain: the main axis was edited by something other
+// than a flip, which the page needs to know when it saves (a flip alone is made again from the scenes there).
+const undo = [], redo = [], touched = new Set(), relinked = new Set(), editOn = $("editon");
+let handMain = false, steps = 0, savedSteps = 0;  // steps: the edits made; savedSteps: as saved
+function edited(axis = curId, hand = true) {  // axis: the one that changed (null: none did, only a flag)
+  dirty++; steps++; heat = null;
   const a = axisInfo.find(x => x.id === axis);
   if (a) {  // an axis back to what it was when the player was made is not edited
     if (a.added || JSON.stringify(a.actions) !== a.orig) touched.add(a.id); else touched.delete(a.id);
     relinked.delete(a.id);
+    if (a.id === MAIN && hand) handMain = true;
   }
-  document.getElementById("iedit").textContent = T("preview.js.unsaved");
+  showUnsaved(); showScenes();
   syncAxisUI();
 }
-function pushUndo(entry) { undo.push(entry); if (undo.length > 200) undo.shift(); }
-function snapshot() { pushUndo({ axis: curId, actions: acts.map(a => ({ ...a })), relinked: relinked.has(curId) }); }
-function setEditing(on) { editing = on; editOn.checked = on; document.body.classList.toggle("editing", on); if (!on) selected.clear(); }
+function showUnsaved() {
+  const n = Math.abs(steps - savedSteps);
+  $("iedit").textContent = n ? T("preview.js.unsaved", { n }) : "";
+  $("save").classList.toggle("dirty", n > 0);
+}
+function stateOf(axis) {
+  const a = axisInfo.find(x => x.id === axis);
+  return { axis, actions: a.actions.map(p => ({ ...p })), relinked: relinked.has(axis), flips: new Set(flipSet), hand: handMain, steps };
+}
+function pushUndo(entry) { undo.push(entry); redo.length = 0; if (undo.length > 200) undo.shift(); }
+function snapshot() { pushUndo(stateOf(curId)); }
+function setEditing(on) {
+  if (!EDITABLE) on = false;
+  editing = on; editOn.checked = on; document.body.classList.toggle("editing", on); if (!on) selected.clear();
+}
+let noteTimer = 0;
+function notice(text) {  // a short message in the side panel
+  $("note").textContent = text; clearTimeout(noteTimer); noteTimer = setTimeout(() => { $("note").textContent = ""; }, 5000);
+}
 function select(...as) { selected = new Set(as.filter(Boolean)); }
 function selectedIdx() { return acts.map((a, k) => selected.has(a) ? k : -1).filter(k => k >= 0); }
 // What the amplitude and top / bottom tools change: the selected actions when two or more are selected while
@@ -545,8 +719,24 @@ window.getEdits = () => {
   const out = {};
   for (const a of axisInfo) if (touched.has(a.id)) out[a.id] = a.actions.map(p => [p.at, p.pos]);
   const relink = axisInfo.filter(a => relinked.has(a.id)).map(a => a.id);
-  return dirty && (Object.keys(out).length || relink.length) ? { axes: out, relink } : null;
+  const flips = [...flipSet].filter(i => !savedFlip.has(i)).concat([...savedFlip].filter(i => !flipSet.has(i)));  // flipped since the save
+  return dirty && (Object.keys(out).length || relink.length || flips.length)
+    ? { axes: out, relink, flips, main_hand: handMain } : null;
 };
+// The page saved what getEdits gave and the player was not made again: what is shown is now what is saved.
+window.markSaved = () => {
+  for (const a of axisInfo) {
+    if (DATA.axis_auto && a.id !== MAIN && (touched.has(a.id) || a.added)) a.manual = true;  // saved by hand: no longer derived
+    a.orig = JSON.stringify(a.actions); a.added = false;
+  }
+  touched.clear(); relinked.clear(); handMain = false; savedSteps = steps; savedFlip = new Set(flipSet);
+  for (const x of sceneList) x.flipped = flipSet.has(x.i);
+  showUnsaved(); showScenes(); syncAxisUI();
+};
+function saveEdits() {  // the page's own (hidden) button reads getEdits and the place in the video, and writes the files
+  try { parent.document.querySelector("#edit-save-button").click(); } catch (_) { notice(T("preview.js.save_failed")); }
+}
+
 editOn.addEventListener("change", () => setEditing(editOn.checked));
 tl.addEventListener("contextmenu", e => e.preventDefault());
 let clickT = 0;  // the playback time (s) before a click: the first click of a double-click seeks, the second must not read the moved timeline
@@ -570,7 +760,7 @@ tl.addEventListener("mousedown", e => {
 // Position bar while editing: dragging on it sets the position of the selected action (the first one when several
 // are selected; the others move with it, as far as 0 or 100 allow). The video seeks to that action, so the frame
 // and the bar show what is being set.
-const bar = document.getElementById("bar");
+const bar = $("bar");
 function barMove(e) {
   const r = bar.getBoundingClientRect(), { idx, base } = barDrag;
   const p = Math.round(Math.min(100, Math.max(0, (1 - (e.clientY - r.top) / r.height) * 100)));
@@ -628,6 +818,66 @@ tl.addEventListener("dblclick", e => {
   video.currentTime = clickT;  // the clicks of the double-click seeked: back to where the mouse was read
   addAction(h.ms, h.pos, e.altKey);
 });
+// Undo and redo (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, the buttons): a state before an edit is put back, the one it replaces is
+// kept for redo. A new edit empties redo.
+function restoreState(u) {
+  switchAxis(u.axis);  // to the axis that is put back, so the change can be seen
+  acts.splice(0, acts.length, ...u.actions.map(p => ({ ...p }))); selected.clear(); edited(u.axis);
+  if (u.relinked) relinked.add(u.axis);
+  flipSet = new Set(u.flips); handMain = u.hand; steps = u.steps;
+  showUnsaved(); showScenes(); syncAxisUI();
+}
+function stepHistory(from, to) {  // undo: (undo, redo), redo: (redo, undo)
+  if (!from.length) return;
+  const u = from.pop();
+  if (u.added) {  // an axis added by an edit: removed, or put back
+    const info = axisInfo.find(a => a.id === u.axis);
+    if (info) {
+      to.push({ axis: u.axis, readd: info, flips: new Set(flipSet), hand: handMain, steps });
+      removeAxis(u.axis); edited(null);
+    }
+    flipSet = new Set(u.flips); handMain = u.hand; steps = u.steps; showUnsaved(); showScenes();
+    return;
+  }
+  if (u.readd) {
+    if (axisInfo.some(a => a.id === u.axis)) return;
+    to.push({ axis: u.axis, added: true, flips: new Set(flipSet), hand: handMain, steps });
+    axisInfo.push(u.readd);
+    const order = x => x === MAIN ? -1 : DATA.catalog.findIndex(c => c.id === x);
+    axisInfo.sort((a, b) => order(a.id) - order(b.id));
+    setEditing(true); switchAxis(u.axis); edited(u.axis);
+    flipSet = new Set(u.flips); handMain = u.hand; steps = u.steps; showUnsaved(); showScenes();
+    return;
+  }
+  if (!axisInfo.some(a => a.id === u.axis)) return;
+  to.push(stateOf(u.axis));
+  restoreState(u);
+}
+const undoStep = () => stepHistory(undo, redo), redoStep = () => stepHistory(redo, undo);
+function saveKeys(e) {  // Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Ctrl+S: true when the key was one of them
+  if (!EDITABLE || !(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  const k = e.key.toLowerCase();
+  if (k === "z") { e.shiftKey ? redoStep() : undoStep(); return true; }
+  if (k === "y") { redoStep(); return true; }
+  if (k === "s") { saveEdits(); return true; }
+  return false;
+}
+
+// Flip the scene (the whole of it, whatever is selected): the positions of the main axis's actions in it are mirrored
+// within the range the page gives (the generator's, or the loaded script's own), so that flipping again puts them back.
+// The scene is remembered in flipSet; the page flips the scene itself when it saves.
+function flipScene(sc = sceneAt(video.currentTime * 1000)) {
+  if (!EDITABLE || !sc) return;
+  const k = sceneList.indexOf(sc), t1 = k + 1 < sceneList.length ? sceneList[k + 1].at : Infinity;
+  const inScene = L0.filter(a => a.at >= sc.at && a.at < t1);
+  if (!inScene.length) { notice(T("preview.js.flip_empty")); return; }
+  pushUndo(stateOf(MAIN));
+  for (const a of inScene) a.pos = Math.round(Math.min(100, Math.max(0, DATA.flip_lo + DATA.flip_hi - a.pos)));
+  if (flipSet.has(sc.i)) flipSet.delete(sc.i); else flipSet.add(sc.i);
+  edited(MAIN, false);
+  notice(T(flipSet.has(sc.i) ? "preview.js.flip_done" : "preview.js.flip_undone", { i: sc.i }));
+}
+
 function editKey(e) {  // true when the key was an editing command
   if (e.key === "Delete" || e.key === "Backspace") {
     if (!selected.size) return true;
@@ -644,20 +894,6 @@ function editKey(e) {  // true when the key was an editing command
     if (!d) return true;
     snapshot(); selected.forEach(a => { a.pos += d; });
     edited(); return true;
-  }
-  if ((e.key === "z" || e.key === "Z") && (e.ctrlKey || e.metaKey)) {
-    if (undo.length) {
-      const u = undo.pop();
-      if (!axisInfo.some(a => a.id === u.axis)) return true;
-      if (u.added) { removeAxis(u.axis); edited(null); }
-      else {
-        switchAxis(u.axis);  // to the axis that is put back, so the change can be seen
-        acts.splice(0, acts.length, ...u.actions); selected.clear(); edited(u.axis);
-        if (u.relinked) relinked.add(u.axis);
-        syncAxisUI();
-      }
-    }
-    return true;
   }
   if (e.key === "a" || e.key === "A" || e.key === "Insert") {
     if (e.ctrlKey || e.metaKey) return false;
@@ -699,13 +935,13 @@ function scaleScene(up) {
   edited(); scaled.at = dirty;
 }
 
-// Upside down: the positions of the selected actions (or of the scene playing) mirrored within their own lowest and
-// highest, so a stretch of a scene that runs the other way (the direction changes in the middle of a long scene) can be
-// turned over without flipping the whole scene. The ends do not meet the actions outside any more where the stretch
+// Upside down: the positions of the selected actions mirrored within their own lowest and highest, so a stretch of a
+// scene that runs the other way (the direction changes in the middle of a long scene) can be turned over without
+// flipping the whole scene. The ends do not meet the actions outside any more where the stretch
 // began or ended in the middle of a stroke; the others are the user's to adjust.
 function mirrorScene() {
-  const { idx } = target();
-  if (idx.length < 2) return;
+  const idx = selected.size > 1 ? selectedIdx() : [];
+  if (idx.length < 2) { notice(T("preview.js.mirror_select")); return; }  // not the scene: that is what flipping it is for
   const ps = idx.map(k => acts[k].pos), total = Math.min(...ps) + Math.max(...ps);
   if (Math.min(...ps) === Math.max(...ps)) return;
   setEditing(true); snapshot();
@@ -742,7 +978,7 @@ function setTurns(pos, idx, top, value) {
   return out;
 }
 function levelScene(top) {
-  const input = document.getElementById(top ? "topval" : "botval"), v = parseFloat(input.value);
+  const input = $(top ? "topval" : "botval"), v = parseFloat(input.value);
   if (isNaN(v)) return;
   const value = Math.round(Math.min(100, Math.max(0, v)));
   input.value = value;
@@ -825,7 +1061,7 @@ function switchAxis(id) {
 function addAxis(id) {
   const c = DATA.catalog.find(x => x.id === id);
   if (!c || axisInfo.some(a => a.id === id)) return;
-  pushUndo({ axis: id, added: true });
+  pushUndo({ axis: id, added: true, flips: new Set(flipSet), hand: handMain, steps });
   const info = { id, label: c.label, actions: L0.map(a => ({ at: a.at, pos: followed(id, a) })), manual: false, added: true, orig: "" };
   axisInfo.push(info);
   const order = x => x === MAIN ? -1 : DATA.catalog.findIndex(c => c.id === x);
@@ -852,16 +1088,16 @@ function wireStrip(c) {  // the strips take the same wheel zoom and click-to-see
 }
 function layoutStrips() {
   stripAxes = axisInfo.filter(a => a.id !== curId);
-  const box = document.getElementById("axes");
+  const box = $("axes");
   while (axCanvas.length > stripAxes.length) axCanvas.pop().remove();
   while (axCanvas.length < stripAxes.length) {
     const c = document.createElement("canvas");
     c.className = "axis"; c.title = axCanvas.length ? axCanvas[0].title : tl.title;
     box.append(c); axCanvas.push(c); wireStrip(c);
   }
-  video.style.maxHeight = `calc(100vh - 380px - ${DATA.strip_px * stripAxes.length}px)`;
+  if (!EDITABLE) video.style.maxHeight = `calc(100vh - 380px - ${DATA.strip_px * stripAxes.length}px)`;
 }
-const axisSel = document.getElementById("axissel");
+const axisSel = $("axissel");
 let selSig = "";
 function syncAxisUI() {  // the dropdown, and the buttons that depend on the current axis
   if (!multi) return;
@@ -883,12 +1119,12 @@ function syncAxisUI() {  // the dropdown, and the buttons that depend on the cur
       axisSel.append(g);
     }
   }
-  document.getElementById("axistools").style.display = main ? "none" : "inline";
-  document.getElementById("relink").style.display = canRelink(cur) ? "" : "none";
+  $("axistools").style.display = main ? "none" : "flex";
+  $("relink").style.display = canRelink(cur) ? "" : "none";
 }
 if (multi) {
   document.body.classList.add("axes-on");
-  document.getElementById("axisbox").style.display = "inline";
+  $("axisbox").style.display = "inline";
   axisSel.addEventListener("change", () => {
     const v = axisSel.value;
     if (v.startsWith("add:")) addAxis(v.slice(4)); else switchAxis(v);
@@ -901,7 +1137,7 @@ if (multi) {
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 function setRate(r) {
   video.playbackRate = video.defaultPlaybackRate = r;
-  document.getElementById("irate").textContent = r + "×";
+  $("irate").textContent = r + "×";
   try { localStorage.setItem("funscript-gen-rate", String(r)); } catch (_) {}
 }
 function stepRate(up) {
@@ -911,7 +1147,7 @@ function stepRate(up) {
 function zoom(e) {
   e.preventDefault();
   windowS = Math.min(120, Math.max(2, windowS * (e.deltaY > 0 ? 1.2 : 1 / 1.2)));
-  document.getElementById("iwin").textContent = windowS.toFixed(windowS < 10 ? 1 : 0);
+  $("iwin").textContent = windowS.toFixed(windowS < 10 ? 1 : 0);
 }
 tl.addEventListener("wheel", zoom, { passive: false });
 for (const c of axCanvas) wireStrip(c);
@@ -922,13 +1158,14 @@ ov.addEventListener("click", e => {
 document.addEventListener("keydown", e => {
   if ((e.target.tagName === "INPUT" && e.target.type !== "checkbox") || e.target.tagName === "SELECT") return;
   const t = video.currentTime * 1000;
-  if (e.key === "e" || e.key === "E") { if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); setEditing(!editing); } return; }
+  if (saveKeys(e)) { e.preventDefault(); return; }
+  if (e.key === "e" || e.key === "E") { if (EDITABLE && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setEditing(!editing); } return; }
   if (editing && editKey(e)) { e.preventDefault(); return; }
-  if (multi && !e.ctrlKey && !e.metaKey && !e.altKey) {  // 1-9: the axes in order; F and C: the tools for other axes
+  if (multi && !e.ctrlKey && !e.metaKey && !e.altKey) {  // 1-9: the axes in order; F, C and G: the tools for other axes
     if (/^[1-9]$/.test(e.key)) { e.preventDefault(); if (axisInfo[+e.key - 1]) switchAxis(axisInfo[+e.key - 1].id); return; }
-    if (e.key === "f" || e.key === "F") { e.preventDefault(); followStroke(); return; }
-    if (e.key === "c" || e.key === "C") { e.preventDefault(); neutralize(); return; }
-    if (e.key === "g" || e.key === "G") { e.preventDefault(); fillMain(); return; }
+    if (EDITABLE && (e.key === "f" || e.key === "F")) { e.preventDefault(); followStroke(); return; }
+    if (EDITABLE && (e.key === "c" || e.key === "C")) { e.preventDefault(); neutralize(); return; }
+    if (EDITABLE && (e.key === "g" || e.key === "G")) { e.preventDefault(); fillMain(); return; }
   }
   if (e.key === " ") { e.preventDefault(); video.paused ? video.play() : video.pause(); }
   else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -940,9 +1177,10 @@ document.addEventListener("keydown", e => {
   }
   else if (e.key === "n" || e.key === "N") { e.preventDefault(); nextCheck(); }
   else if (e.key === "PageUp" || e.key === "PageDown") { e.preventDefault(); jumpScene(e.key === "PageDown"); }
-  else if (e.key === "-" || e.key === "_") { e.preventDefault(); scaleScene(false); }
-  else if (e.key === "+" || e.key === "=") { e.preventDefault(); scaleScene(true); }
-  else if (e.key === "m" || e.key === "M") { if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); mirrorScene(); } }
+  else if (EDITABLE && (e.key === "-" || e.key === "_")) { e.preventDefault(); scaleScene(false); }
+  else if (EDITABLE && (e.key === "+" || e.key === "=")) { e.preventDefault(); scaleScene(true); }
+  else if (EDITABLE && (e.key === "m" || e.key === "M")) { if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); mirrorScene(); } }
+  else if (EDITABLE && (e.key === "v" || e.key === "V")) { if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); flipScene(); } }
   else if (e.key === "[" || e.key === "]") { e.preventDefault(); stepRate(e.key === "]"); }
   else if ((e.key === "r" || e.key === "R") && hasRegions) { e.preventDefault(); roiOn.checked = !roiOn.checked; }
   else if (e.key === "." || e.key === ",") { video.pause(); video.currentTime = Math.max(0, video.currentTime + (e.key === "." ? 1 : -1) / DATA.fps); }
@@ -950,9 +1188,10 @@ document.addEventListener("keydown", e => {
 for (const [id, f] of [["scaledown", () => scaleScene(false)], ["scaleup", () => scaleScene(true)],
                        ["prevscene", () => jumpScene(false)], ["nextscene", () => jumpScene(true)],
                        ["mirror", mirrorScene], ["follow", followStroke], ["neutral", neutralize], ["fillmain", fillMain], ["relink", relinkAxis],
+                       ["flipscene", () => flipScene()], ["undo", undoStep], ["redo", redoStep], ["save", saveEdits],
                        ["settop", () => levelScene(true)], ["setbot", () => levelScene(false)],
                        ["slower", () => stepRate(false)], ["faster", () => stepRate(true)]]) {
-  const b = document.getElementById(id);
+  const b = $(id);
   b.addEventListener("click", () => { f(); b.blur(); });  // keep the space key for play / pause
 }
 try { const r = parseFloat(localStorage.getItem("funscript-gen-rate")); if (RATES.includes(r)) setRate(r); } catch (_) {}
@@ -969,15 +1208,15 @@ video.addEventListener("volumechange", () => {
   } catch (_) {}
 });
 for (const [id, key, top] of [["topval", "funscript-gen-top", true], ["botval", "funscript-gen-bottom", false]]) {
-  const input = document.getElementById(id);
+  const input = $(id);
   try { const v = localStorage.getItem(key); if (v !== null && v !== "") input.value = v; } catch (_) {}
   input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); levelScene(top); input.blur(); } });
 }
-const nb = document.getElementById("nextcheck");
+const nb = $("nextcheck");
 if (checks.length) { nb.style.display = "inline-block"; nb.addEventListener("click", nextCheck); }
-if (!hasRegions) document.getElementById("roilabel").style.display = "none";
-if (!scenes.length) document.getElementById("scenenav").style.display = "none";
-video.addEventListener("error", () => { document.getElementById("err").style.display = "block"; });
+if (!hasRegions) $("roilabel").style.display = "none";
+if (!scenes.length) $("scenenav").style.display = "none";
+video.addEventListener("error", () => { $("err").style.display = "block"; });
 video.addEventListener("loadedmetadata", () => {
   heat = null;
   if (DATA.start_ms > 0) video.currentTime = DATA.start_ms / 1000;  // reopened after an edit: same place
@@ -1144,6 +1383,11 @@ def axis_label(axis: str) -> str:
     return i18n.t(f"axis.{axis}")
 
 
+def _plain(text: str) -> str:
+    """A text of the analysis for the player's data, without what the page fills in by itself (@@key@@, __NAME__)."""
+    return str(text).replace("@@", "@ @").replace("__", "_ _")
+
+
 def _actions(fs: Funscript | None) -> list[dict]:
     return [{"at": a.at, "pos": a.pos} for a in fs.normalized().actions] if fs else []
 
@@ -1164,6 +1408,10 @@ def player_html(
     manual_axes: set[str] | None = None,
     axis_follow: dict[str, tuple[float, str]] | None = None,
     auto_axes: list[str] | None = None,
+    editable: bool = True,
+    scene_info: dict[int, dict[str, str]] | None = None,
+    flip_range: tuple[int, int] | None = None,
+    can_rescene: bool = False,
 ) -> str:
     """`scene_list`: (start ms, number, flipped) per scene, shown under the player and drawn as cuts when
     `scene_starts_ms` is not given. `checks`: numbers of the scenes to check by hand (possibly upside down), `unsure`: those whose direction has no evidence, shaded
@@ -1173,7 +1421,13 @@ def player_html(
     timeline; any of them (and the main axis) can be made the one in the timeline, where the editing tools work on it.
     `axis_follow`: per axis id (gain, "opposite" | "same") of the "follow the stroke" tool. `auto_axes`: the 產生 tab's
     axes that are derived from the stroke again at every save (None in the 預覽 tab, where every axis is the user's
-    own); `manual_axes`: those of its axes that were edited by hand and so are not derived any more."""
+    own); `manual_axes`: those of its axes that were edited by hand and so are not derived any more.
+
+    `editable`: the 編輯 tab's player, laid out to fit the window with a side panel (the scene playing, the editing
+    tools, the list of the scenes, saving); without it (the 產生 tab) the page only shows: it has none of the editing
+    controls and none of their keys. `scene_info`: per scene number, label -> text for the panel's scene card.
+    `flip_range`: (low, high) the positions a flipped scene is mirrored within (the player flips it at once; the page
+    flips the scene itself when it saves). `can_rescene`: the page can split the scenes again (the page has the control)."""
     if scene_list and scene_starts_ms is None:
         scene_starts_ms = [s for s, _, _ in scene_list]
     follow = {a: (0.5, "opposite") for a in AXIS_IDS[1:]} | (axis_follow or {})
@@ -1192,12 +1446,23 @@ def player_html(
         "auto_axes": list(auto_axes or []),
         "strip_px": AXIS_STRIP_PX,
         "fps": fps or 30.0,
+        "editable": bool(editable),
+        "scene_info": {str(k): {_plain(a): _plain(b) for a, b in v.items()} for k, v in (scene_info or {}).items()},
+        "flip_lo": flip_range[0] if flip_range else 0,
+        "flip_hi": flip_range[1] if flip_range else 100,
+        "can_rescene": bool(can_rescene),
+        "info_main": 2,  # the rows of a scene's info that are always shown
         "start_ms": max(0.0, float(start_ms)),
         "play": bool(play),
     }
     payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")  # keep </script> out of the JSON
+    axisbox = _AXISBOX
     return _localize(
-        _PLAYER.replace("__VIDEO__", html.escape(video_url, quote=True))
+        _PLAYER.replace("__SIDE__", _SIDE if editable else "")
+        .replace("__SCENEBAR__", "" if editable else _SCENEBAR)
+        .replace("__AXISBOX__", axisbox)
+        .replace("__BODYCLS__", "edit" if editable else "view")
+        .replace("__VIDEO__", html.escape(video_url, quote=True))
         .replace("__COUNT__", str(len(data["actions"])))
         .replace("__AXH__", str(AXIS_STRIP_PX * len(data["axes"])))
         .replace("__AXES__", "".join('<canvas class="axis" title="@@preview.timeline_title@@"></canvas>' for _ in data["axes"]))
@@ -1263,9 +1528,16 @@ def scene_regions(plans) -> dict[int, dict]:
     return out
 
 
-def iframe(document: str, height: int = 880) -> str:
-    """Embed a full HTML document so that its script runs (gr.HTML does not execute inline scripts)."""
+_builds = itertools.count(1)
+
+
+def iframe(document: str, height: int | str = 880, min_height: int | None = None) -> str:
+    """Embed a full HTML document so that its script runs (gr.HTML does not execute inline scripts). `height` is a
+    number of pixels or a CSS length (the editing player is as high as the window), `min_height` in pixels."""
+    size = f"{height}px" if isinstance(height, int) else height
+    floor = f"min-height:{min_height}px;" if min_height else ""
+    document += f"\n<!-- player {next(_builds)} -->"  # a page that is the same as the one shown would not be replaced
     return (
         f'<iframe srcdoc="{html.escape(document, quote=True)}" '
-        f'style="width:100%;height:{height}px;border:0;" allow="fullscreen"></iframe>'
+        f'style="width:100%;height:{size};{floor}border:0;" allow="fullscreen"></iframe>'
     )

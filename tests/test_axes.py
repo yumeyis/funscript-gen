@@ -265,7 +265,7 @@ def test_the_web_ui_writes_and_offers_the_axes(tmp_path, monkeypatch):
     assert [p.rsplit("/", 2)[-2:] for p in out[5]] == [["merged", "clip.funscript"]]
     assert (tmp_path / "videos" / "clip.pitch.funscript").exists() and "R2" in out[4]  # beside the video; in the player
     assert not (tmp_path / "videos" / "merged").exists()  # beside the video it would be the main file's name
-    ui.flip_scene(job, job.result.plans[0].scene.index)  # the axis is derived from the script as it is saved
+    ui.flip_job_scene(job, job.result.plans[0].scene.index); ui.EditSession(job).write()  # the axis is derived from the script as it is saved
     pitch = Funscript.load(job.out_path.with_name("clip.pitch.funscript"))
     stroke = Funscript.load(job.out_path)
     assert [a.pos for a in pitch.actions] == [round(max(0, min(100, 50 - 0.5 * a.pos))) for a in stroke.actions]
@@ -275,7 +275,7 @@ def test_the_web_ui_writes_and_offers_the_axes(tmp_path, monkeypatch):
     assert not (tmp_path / "videos" / "clip.surge.funscript").exists()
 
     Funscript([Action(0, 50)], metadata={"creator": "by hand"}).save(tmp_path / "videos" / "clip.pitch.funscript")
-    ui.flip_scene(job, job.result.plans[0].scene.index)  # a hand-made axis file beside the video is left alone
+    ui.flip_job_scene(job, job.result.plans[0].scene.index); ui.EditSession(job).write()  # a hand-made axis file beside the video is left alone
     assert Funscript.load(tmp_path / "videos" / "clip.pitch.funscript").metadata["creator"] == "by hand"
 
 

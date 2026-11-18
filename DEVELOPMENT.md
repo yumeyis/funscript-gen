@@ -52,7 +52,7 @@ uv run python scripts/detect_viewer.py --port 7862 --share-lan   # 區網內的�
 - **快取**：AI 回應以請求內容為鍵存在 `~/.cache/funscript-gen/ai/`；部位框以影片路徑、大小與修改時間為鍵存在 `~/.cache/funscript-gen/parts/`；影片內容的 SHA-256（`fileid.file_hash`，用來判斷存下的分析與手動反轉是不是同一支影片）也以同樣的鍵存在 `hashes/`，同一個檔案只算一次。`funscript-gen cache info` 列出各資料夾的檔案數與大小，`cache clear [ai|hashes|parts|poses|all] [--older-than 天數]` 清除（會先詢問，`-y` 略過；只清可以重做的快取，下載的模型不動）。AI 的快取寫入是原子的（先寫暫存檔再換名），讀到壞檔當作沒有快取。
 - **檔案位置集中在 `paths.py`**：`.env`、`.webui-*.json` 預設在工作目錄，Web UI 的輸出在 `out/webui/`，快取在 `~/.cache/funscript-gen/`。設了 `FUNSCRIPT_GEN_HOME` 時全部改到該資料夾（`.env`、`out/`、`cache/`、`tmp/`），`funscript_gen/__init__.py` 也把 Hugging Face、Gradio、Matplotlib 的快取導進去（Windows 免安裝版用這個機制）。新增寫入檔案的地方要經過 `paths.py`。
 - **多語言**：使用者看得到的文字都在語言包（`src/funscript_gen/lang/*.toml`，`[meta]` 加上 `[texts]` 的 `"key" = "文字"`），程式用 `i18n.t("key", 參數=值)` 取用，`zh-TW.toml` 是原稿、缺的文字退回它。語言包也從外部資料夾讀取（`FUNSCRIPT_GEN_LANG_DIR`，再來是工作目錄的 `lang/`），同代碼的外部檔案取代內建的；語言依序由 `--lang`、`FUNSCRIPT_GEN_LANG`、Web UI 記住的選擇（`.webui-last.json` 的 `lang`）、系統語言、英文決定。Web UI 的元件用 `webui.ui()` 建立並登記（文字以 `Late` 延遲查表），切換語言時一次 `gr.update` 全部更新，不必重新整理；預覽播放器、分析備註在產生當下就定下語言。`funscript-gen lang template` 由 zh-TW 與 en 產生 `_template.toml`，`lang check` 檢查語言包。程式中用名稱找的表格欄位用不隨語言改變的代號（`report.SCENE_COLUMNS`、`webui.PREVIEW_COLUMNS`），顯示的標題另查語言包。`tests/test_i18n.py` 檢查兩個語言包的 key 與 `{參數}` 一致、範本是最新的、程式要的 key 都存在、程式碼裡沒有殘留的中文字串；`tests/conftest.py` 把測試固定在 zh-TW。
-- **本機路徑只在桌面模式開放**：`webui.LOCAL_FILES`（`app` 設為 True）關閉時，「產生」「批次」「預覽」的本機路徑會被拒絕，因為 `webui` 可能開放給區網其他電腦，不能讓它們讀伺服器上的任意檔案。桌面模式用路徑框取代三個分頁的上傳元件（`path_row`）：框外的列（`.fg-drop`，id `drop-<區域>`）是拖放區，選檔按鈕呼叫 pywebview 的原生對話框（`app.file_picker`，kind 為 video／videos／script／folder）。視窗的拖放只有 Python 端知道檔案路徑（WebView2 的 `pywebviewFullPath`）：`app.listen_for_drops` 在 `document` 掛 `drop` 處理器，把路徑交給頁面的 `fgDropped`（`webui.UI_JS`），它記得放在哪個區域，把 `{zone, paths, n}` 寫進隱藏的 `#fg-inbox`；要用 `.change` 觸發（程式設的 `input` 事件 Gradio 不會處理），伺服器端的 `drop_arrived` → `dropped` 決定各框的內容（影片與 funscript 依副檔名分類、批次加到清單、預覽的「自動帶入同名的檔案」用 `sibling`）。選檔按鈕、在框內按 Enter 都走同一個 `dropped`。`NATIVE_DIALOGS` 在建頁面前由 `app.run` 決定（視窗是之後才建的）。
+- **本機路徑只在桌面模式開放**：`webui.LOCAL_FILES`（`app` 設為 True）關閉時，「產生」「批次」「編輯」的本機路徑會被拒絕，因為 `webui` 可能開放給區網其他電腦，不能讓它們讀伺服器上的任意檔案。桌面模式用路徑框取代三個分頁的上傳元件（`path_row`）：框外的列（`.fg-drop`，id `drop-<區域>`）是拖放區，選檔按鈕呼叫 pywebview 的原生對話框（`app.file_picker`，kind 為 video／videos／script／folder）。視窗的拖放只有 Python 端知道檔案路徑（WebView2 的 `pywebviewFullPath`）：`app.listen_for_drops` 在 `document` 掛 `drop` 處理器，把路徑交給頁面的 `fgDropped`（`webui.UI_JS`），它記得放在哪個區域，把 `{zone, paths, n}` 寫進隱藏的 `#fg-inbox`；要用 `.change` 觸發（程式設的 `input` 事件 Gradio 不會處理），伺服器端的 `drop_arrived` → `dropped` 決定各框的內容（影片與 funscript 依副檔名分類、批次加到清單、預覽的「自動帶入同名的檔案」用 `sibling`）。選檔按鈕、在框內按 Enter 都走同一個 `dropped`。`NATIVE_DIALOGS` 在建頁面前由 `app.run` 決定（視窗是之後才建的）。
 
 ## Windows 免安裝版的建置
 
@@ -79,7 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\smoke-test
 - **凍結的注意事項**：PyInstaller 第一次建置只用「全部收集」的 spec 就成功，沒有漏檔；新增依名稱載入資源的套件時要確認它被收進去（冒煙測試的頁面檢查會抓到 Gradio 與其相依套件的缺漏）。Gradio 的 `.py` 不能省（見上表），`numpy.f2py` 之類被其他套件碰到的模組不能排除。
 - **效能**（testhost 量測，2026-11-08）：解壓縮 2.3 秒；warm 的伺服器可連線 4.54 秒、CLI `--help` 1.07 秒（匯入 Gradio 1.9 秒、scipy 0.6 秒、建立頁面 1.1 秒，凍結不會改變這些）。視窗不等這些：`app.run` 在執行緒中啟動伺服器（`app.Startup`），主執行緒馬上開視窗顯示載入頁，伺服器好了再 `load_url`（視窗約 0.6 秒出現）。
 - 骨架模式不放進去：CUDA 版 PyTorch 約 2.5 GB，超過 GitHub Release 單一檔案 2 GB 的上限。
-- **播放器的 JS**：`tests/test_preview.py` 用 node 抽出函式、以假的全域變數單元測試（沒有 node 時略過）；整個播放器的操作（切換軸、在其他軸加點與貼齊主軸的行程點、拖曳貼齊、`F`／`C`／`G`、新增軸、跨軸 `Ctrl+Z`、`getEdits`、影片可見與資訊列不被截掉）沒有放進測試，改到時用 headless Chromium 看：合成 WebM（ffmpeg `testsrc2`、`libvpx-vp9`）加支援 Range 的靜態伺服器（影片要能 seek），深色與淺色各跑一次，再用 Playwright 開真正的 Web UI（預覽分頁上傳影片與軸檔、改軸、儲存；產生分頁關掉 AI 跑合成影片）。播放器的 `getEdits` 回傳 `{"axes": {...}, "relink": [...]}`，伺服器端是 `webui.parse_axis_edits`。
+- **編輯分頁**：`webui.EditSession` 包住 `Job`（來源是產生）或 `PreviewJob`（來源是檔案），處理函式只有一組（`edit_load`、`edit_save`、`edit_autosave`、`edit_rescene`、`edit_from_job`、`gen_refresh`），回傳值依 `EDIT_VIEW` 的順序；測試在 `tests/test_webui.py`（反轉與重新建立的結果逐點相同、手動編輯時照播放器的主軸、`edit_from_job` 先儲存前一個工作、兩種來源的 session）和 `tests/test_preview.py`（`editable=False` 沒有編輯控制、flips 與 redo 的 node 測試）。頁面高度與側欄的排版沒有放進測試，改到時用 Playwright 開真正的 Web UI 在 1366×768 與 1920×1080 量（鏡頭清單可見的列數、儲存列的位置）。**播放器的 JS**：`tests/test_preview.py` 用 node 抽出函式、以假的全域變數單元測試（沒有 node 時略過）；整個播放器的操作（切換軸、在其他軸加點與貼齊主軸的行程點、拖曳貼齊、`F`／`C`／`G`、新增軸、跨軸 `Ctrl+Z`、`getEdits`、影片可見與資訊列不被截掉）沒有放進測試，改到時用 headless Chromium 看：合成 WebM（ffmpeg `testsrc2`、`libvpx-vp9`）加支援 Range 的靜態伺服器（影片要能 seek），深色與淺色各跑一次，再用 Playwright 開真正的 Web UI（預覽分頁上傳影片與軸檔、改軸、儲存；產生分頁關掉 AI 跑合成影片）。播放器的 `getEdits` 回傳 `{"axes": {...}, "relink": [...]}`，伺服器端是 `webui.parse_axis_edits`。
 - 圖形介面的視窗（WebView2）只能在有桌面的工作階段中開啟，SSH 與 CI 無法測試，冒煙測試只檢查伺服器（`--ui none`）。頁面端的拖放流程用 headless Chromium 驗證（模擬 drop 事件後呼叫 `fgDropped`），`app.drop_handler` 用假視窗做單元測試；視窗本身（啟動、原生對話框、拖放、多軸工具、切換語言、關閉後結束）2026-11-13 由使用者在 testhost 的桌面上照檢查清單確認過（見 PLAN）。改到 `app.py`、拖放或對話框時要再請使用者在桌面上確認；沒有 WebView2 時改開瀏覽器的路徑仍未實機驗證。
 ## 版本與發布
 
@@ -273,7 +273,7 @@ grep -n -E '陰莖|陰道|龜頭|生殖器|插入|拔出|口交|自慰|penis|vul
 ```
 src/funscript_gen/
   cli.py              CLI 進入點
-  webui.py            Gradio Web UI 的處理函式與狀態（工作、設定、輸出、預覽、工具、批次、伺服器）
+  webui.py            Gradio Web UI 的處理函式與狀態（工作、設定、輸出、編輯分頁的 `EditSession` 與處理函式、工具、批次、伺服器）
   webui_layout.py     Web UI 的頁面：元件與接線（`build`）、主題（`THEME`）、CSS／JS、路徑框與設定表單（預設展開的群組在 `OPEN_GROUPS`）；處理函式在呼叫時才從 webui 取（避免載入時互相匯入，測試對 webui 的 monkeypatch 仍然有效）
   ollama_setup.py     一鍵執行 Ollama（Docker 容器或已安裝的 ollama serve、下載模型），供 Web UI「設定」分頁使用
   subproc.py          執行 docker、git 等主控台程式（Windows 上不彈出主控台視窗）
@@ -291,7 +291,7 @@ src/funscript_gen/
   config.py           .env 設定與 provider 建立
   devices.py          運算裝置：光流、部位框、骨架用 GPU 或 CPU（Auto／GPU／CPU 的繼承與 GPU 偵測）
   report.py           訊號圖、鏡頭表、除錯資料（CLI 與 Web UI 共用）
-  preview.py          預覽播放器（自成一體的 HTML／JS；多軸腳本：目前的軸在大時間軸、其他軸是軸列，全部軸都能編輯）與工具分頁的多軸檢視頁
+  preview.py          預覽與編輯播放器（`player_html(editable=…)`：「產生」分頁唯讀，「編輯」分頁有側欄、反轉鏡頭、上一步／下一步與儲存；自成一體的 HTML／JS；多軸腳本：目前的軸在大時間軸、其他軸是軸列，全部軸都能編輯）與工具分頁的多軸檢視頁
   roll.py             側傾軸 R1（`--roll`）：陰莖的軸相對每個鏡頭初始軸的轉動（部位框的陰莖對陰部向量，或陰莖框內光流的方向張量〔`tracking/penisflow.py` 存的逐幀和〕，每 3 秒視窗的主軸方向，平滑、死區、量不到時撐住再回 50）；初始軸的來源（AI 標的軸、部位框、陰莖框內整個鏡頭的光流圖樣）只在量不到轉動時顯示；純計算
   axes.py             由完成的行程推算其他軸（俯仰 R2、前後 L1、扭轉 R0；`--pitch`、`--surge`、`--twist`；側傾 R1 由 `roll.py` 取得；寫出時連續相同位置的點只留頭尾，`simplify`）與寫檔（CLI／批次：每軸一個檔案或 `--axes-merged`；Web UI：`save_both` 同時寫每軸一檔與 `merged/` 資料夾中同名的合併檔）；純計算，不看影片與 AI
   multiaxis.py        多軸腳本：從檔名與內容辨識（每軸一檔／一檔多軸）、合併、分割、帶入同資料夾的軸檔、備份與寫檔（預覽與「工具」分頁共用）

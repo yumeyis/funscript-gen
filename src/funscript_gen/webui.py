@@ -36,7 +36,6 @@ from funscript_gen.pipeline import (
     PipelineOptions, PipelineResult, generate, refinalize, render,
 )
 from funscript_gen.preview import AXIS_STRIP_PX, axes_viewer_html, iframe, player_html, scene_regions, viewer_height
-from funscript_gen.report import FLIP_COLUMN
 from funscript_gen.video.decoder import probe
 from funscript_gen.video.scenes import FrameDiffs, cut_strength, frame_diffs, split_scenes
 
@@ -634,53 +633,74 @@ def register_media(path: str | Path) -> str:
     return f"/media/{token}"
 
 
+# The height of the 編輯 tab's player: the window less what is above it (header, tabs, the source row) and what is below
+# (the output files), so that the whole editor is in view. Not smaller than a window the editor can still be used in.
+EDIT_PLAYER_HEIGHT = "calc(100vh - 236px)"
+EDIT_PLAYER_MIN_PX = 480
+
+
 def preview(video: Path, script: Funscript, reference: Funscript | None = None, scene_list=None,
             start_ms: float = 0.0, play: bool = False, checks: list[int] | None = None,
             regions: dict[int, dict] | None = None, axes: dict[str, Funscript] | None = None,
             unsure: list[int] | None = None, manual_axes: set[str] | None = None,
-            opts: PipelineOptions | None = None, auto: bool = False) -> str:
+            opts: PipelineOptions | None = None, auto: bool = False, editable: bool = False,
+            scene_info: dict[int, dict[str, str]] | None = None, flip_range: tuple[int, int] | None = None,
+            can_rescene: bool = False) -> str:
     """The player for `script` and its other axes. `auto`: the axes come from the 產生 tab, where the ones not edited
     by hand are derived again at every save (`opts` are its settings, `manual_axes` the axes edited by hand); without
-    it (the 預覽 tab) every axis is the user's own file."""
+    it (files loaded in the 編輯 tab) every axis is the user's own file. `editable`: the 編輯 tab's player, with the
+    editing tools, the scene panel and a layout that fits the window; the 產生 tab's player only shows."""
     try:
         fps = probe(video).fps
     except Exception:  # noqa: BLE001 - only used for frame stepping
         fps = 30.0
     opts = opts or PipelineOptions()
-    return iframe(player_html(register_media(video), script, reference, fps=fps, scene_list=scene_list,
-                              start_ms=start_ms, play=play, checks=checks, unsure=unsure, regions=regions, axes=axes,
-                              manual_axes=manual_axes, axis_follow=follow_table(opts),
-                              auto_axes=[a for a, _ in enabled(opts)] if auto else None),
-                  height=880 + AXIS_STRIP_PX * len(axes or {}))
+    doc = player_html(register_media(video), script, reference, fps=fps, scene_list=scene_list,
+                      start_ms=start_ms, play=play, checks=checks, unsure=unsure, regions=regions, axes=axes,
+                      manual_axes=manual_axes, axis_follow=follow_table(opts),
+                      auto_axes=[a for a, _ in enabled(opts)] if auto else None, editable=editable,
+                      scene_info=scene_info, flip_range=flip_range, can_rescene=can_rescene)
+    if editable:
+        return iframe(doc, height=EDIT_PLAYER_HEIGHT, min_height=EDIT_PLAYER_MIN_PX)
+    return iframe(doc, height=880 + AXIS_STRIP_PX * len(axes or {}))
 
 
-# The 反轉 / 儲存編輯 buttons under the players read where the video is, and the actions edited in the player
-# (getEdits: {"axes": {"L0": [[at, pos], ...], ...}, "relink": [...]}, null when unchanged), from the player's iframe
-# (srcdoc: same origin).
-# The first argument is the job state, which the server takes from the session whatever is returned for it.
-_PLAYER_TIME_JS = """(job, t, play, edits) => {{
+# The 產生 tab's player is read-only; the 編輯 tab's buttons read where the video is and the edits made in the player
+# (getEdits: {"axes": {"L0": [[at, pos], ...], ...}, "relink": [...], "flips": [scene numbers whose direction differs
+# from the saved one], "main_hand": whether the main axis was edited by something other than a flip}, null when
+# unchanged), from the player's iframe (srcdoc: same origin). `at` is the position of the time among the handler's
+# inputs, followed by whether it plays and the edits; the other inputs (states, a threshold) pass through. A state
+# input is replaced on the server by the session's own value whatever is returned for it.
+def player_js(elem_id: str, at: int = 1) -> str:
+    return """(...a) => {{
   const f = document.querySelector('#{id} iframe');
   const w = f && f.contentWindow;
   const v = w && w.document.getElementById('video');
   const e = w && w.getEdits ? w.getEdits() : null;
-  return [job, v ? v.currentTime * 1000 : -1, v ? !v.paused : false, e ? JSON.stringify(e) : ""];
-}}"""
+  a[{at}] = v ? v.currentTime * 1000 : -1;
+  a[{at1}] = v ? !v.paused : false;
+  a[{at2}] = e ? JSON.stringify(e) : "";
+  return a;
+}}""".format(id=elem_id, at=at, at1=at + 1, at2=at + 2)
 
 
 @dataclass
 class AxisEdits:
-    """What a player's getEdits holds: the main axis if it was edited, the other axes edited (by axis id), and the
-    axes to give back to the automatic derivation (產生 tab only)."""
+    """What a player's getEdits holds: the main axis if it was edited (a flipped scene is mirrored in it), the other
+    axes edited (by axis id), the axes to give back to the automatic derivation (產生 tab's jobs only), the scenes
+    whose flip changed since the last save and whether the main axis was edited by hand apart from the flips."""
     main: list | None = None
     axes: dict[str, list] = field(default_factory=dict)
     relink: set[str] = field(default_factory=set)
+    flips: set[int] = field(default_factory=set)
+    main_hand: bool = False
 
     def __bool__(self) -> bool:
-        return self.main is not None or bool(self.axes) or bool(self.relink)
+        return self.main is not None or bool(self.axes) or bool(self.relink) or bool(self.flips)
 
     def count(self) -> int:
-        """How many actions were edited, over all the axes."""
-        return len(self.main or []) + sum(len(a) for a in self.axes.values())
+        """How many things were edited: the actions over all the axes, and the scenes flipped."""
+        return len(self.main or []) + sum(len(a) for a in self.axes.values()) + len(self.flips)
 
 
 def _edited_actions(pairs) -> list:
@@ -691,9 +711,9 @@ def _edited_actions(pairs) -> list:
 
 
 def parse_axis_edits(payload: str | None) -> AxisEdits:
-    """The edits of a player (JSON {"axes": {"L0": [[at ms, pos], ...], "R2": ...}, "relink": ["L1"]}; the old
-    [[at, pos], ...] is the main axis alone): each axis sorted, positions within 0..100, one action per time. Axes the
-    program does not know are left out."""
+    """The edits of a player (JSON {"axes": {"L0": [[at ms, pos], ...], "R2": ...}, "relink": ["L1"], "flips": [3],
+    "main_hand": true}; the old [[at, pos], ...] is the main axis alone): each axis sorted, positions within 0..100, one
+    action per time. Axes the program does not know are left out."""
     if not payload:
         return AxisEdits()
     try:
@@ -707,6 +727,8 @@ def parse_axis_edits(payload: str | None) -> AxisEdits:
             elif axis in multiaxis.AXIS_SUFFIX:
                 edits.axes[axis] = _edited_actions(pairs)
         edits.relink = {a for a in data.get("relink") or [] if a in multiaxis.AXIS_SUFFIX}
+        edits.flips = {int(k) for k in data.get("flips") or []}
+        edits.main_hand = bool(data.get("main_hand"))
     except (ValueError, TypeError, AttributeError) as e:
         raise gr.Error(t("web.err.edits_unreadable", e=e))
     return edits
@@ -725,17 +747,9 @@ def hand_edited(script: Funscript, actions: list) -> Funscript:
     return Funscript(actions, script.inverted, script.range, meta).normalized()
 
 
-def scene_at(starts: list[float], t_ms: float) -> int | None:
-    """Position in `starts` (sorted scene start times) of the scene playing at t_ms."""
-    if t_ms is None or t_ms < 0 or not starts:
-        return None
-    k = sum(1 for s in starts if s <= t_ms) - 1
-    return max(k, 0)
-
-
 @dataclass
 class PreviewJob:
-    """預覽 tab: the loaded script and its scenes, so the scene under the cursor can be flipped."""
+    """編輯 tab, files loaded: the script and its scenes, so a scene can be flipped."""
     video: Path
     script: Funscript
     reference: Funscript | None
@@ -764,34 +778,6 @@ class PreviewJob:
         self.flipped = set()
 
 
-# Column ids (English, stable); the headers shown are web.pcol.* in the language pack, see preview_headers().
-PREVIEW_COLUMNS = ["#", "start (s)", "end (s)", "length (s)", "cut strength", "actions", FLIP_COLUMN, "note"]
-
-
-def preview_headers() -> list[str]:
-    return column_headers(PREVIEW_COLUMNS, "web.pcol")
-
-
-def preview_rows(job: PreviewJob) -> list[list]:
-    """The 預覽 tab's scene table: one row per scene, with how clear its cut is to help set the threshold."""
-    rows = []
-    for k, (t0, t1) in enumerate(zip(job.starts, job.ends)):
-        n = sum(1 for a in job.script.actions if t0 <= a.at < t1)
-        strength = cut_strength(job.diffs, t0) if job.diffs is not None else None
-        if k == 0:
-            note = ""
-        elif k < len(job.continued) and job.continued[k]:
-            note = t("web.pv.note_chunk")
-        elif strength is not None and strength < job.threshold * 1.25:
-            note = t("web.pv.note_cut")
-        else:
-            note = ""
-        flip = "-" if not n else (t("report.flipped") if k in job.flipped else "⇅")
-        rows.append([k, round(t0 / 1000, 2), round(t1 / 1000, 2), round((t1 - t0) / 1000, 2),
-                     "-" if strength is None else round(strength, 1), n, flip, note])
-    return rows
-
-
 def preview_summary(job: PreviewJob) -> str:
     """How many scenes were found at the current threshold, and how many there would be a step either way."""
     cuts = sum(1 for c in job.continued[1:] if not c)
@@ -804,10 +790,6 @@ def preview_summary(job: PreviewJob) -> str:
     if job.axes:
         lines.append(t("web.pv.axes_loaded", n=len(job.axes), axes=t("sep.list").join(job.axes)))
     return "".join(lines)
-
-
-def preview_table(job: PreviewJob):
-    return gr.update(value=preview_rows(job), headers=preview_headers())
 
 
 def mirror_span(script: Funscript, t0: float, t1: float, lo: int, hi: int) -> Funscript:
@@ -885,148 +867,6 @@ def main_and_axes(files: list[Path]) -> tuple[Path, list[Path]]:
     if len(files) == 1:
         return files[0], []
     raise gr.Error(t("web.err.need_main_script"))
-
-
-def preview_files(video_path, script_file, reference_file, use_reference=False, scene_threshold=30.0,
-                  axes_files=None, progress=gr.Progress(), split_scenes_on=True):
-    if LOCAL_FILES:  # the boxes hold paths
-        video_path, script_file = local_video(video_path), local_script(script_file)
-        reference_file = local_script(reference_file) if use_reference else None
-        axes_files = local_scripts(axes_files)
-    video_path = next(iter(_paths(video_path)), None)  # the video box takes several files
-    if not video_path:
-        raise gr.Error(t("web.err.need_video"))
-    scripts = [*_paths(script_file), *_paths(axes_files)]  # the script box takes the axis files of a script too
-    if not scripts:
-        raise gr.Error(t("web.err.need_script"))
-    script_file, axis_files = main_and_axes(scripts)
-    try:
-        script = Funscript.load(script_file)
-        axes = multiaxis.load_separate(script_file, axis_files).funscripts()[1]
-        reference = Funscript.load(reference_file) if use_reference and reference_file else None
-    except Exception as e:  # noqa: BLE001
-        raise gr.Error(t("web.err.script_unreadable", e=e))
-    video = Path(video_path)
-    _pv_cancel.clear()
-    diffs = None
-    try:
-        duration = max(probe(video).duration_ms, 1.0)
-        if split_scenes_on:
-            shown = [-1]
-
-            def on_frame(ms: float) -> None:
-                if _pv_cancel.is_set():
-                    raise Cancelled
-                pct = int(min(1.0, ms / duration) * 100)
-                if pct != shown[0]:  # one update per percent: the bar and the number then move together
-                    shown[0] = pct
-                    progress(pct / 100, desc=t("web.progress.detect_scenes"))
-
-            diffs = frame_diffs(video, on_frame=on_frame)
-    except Cancelled:
-        return (gr.update(), None, gr.update(), gr.update(), t("web.pv.cancelled"), gr.update())
-    except Exception as e:  # noqa: BLE001
-        raise gr.Error(t("web.err.video_unreadable", e=e))
-    pos = [a.pos for a in script.actions] or [0, 100]
-    job = PreviewJob(video, script, reference, [], [], min(pos), max(pos), output_stem(Path(script_file).stem),
-                     diffs=diffs, axes=axes)
-    if diffs is not None:
-        job.split(float(scene_threshold))
-    else:  # no scene detection: the whole video is one scene
-        job.starts, job.ends, job.continued = [0.0], [duration], [False]
-    return (preview(video, script, reference, job.scene_list(), axes=axes), job, gr.update(value=None),
-            gr.update(value=None), preview_summary(job), preview_table(job))
-
-
-def preview_files_whole(video_path, script_file, reference_file, use_reference=False, scene_threshold=30.0,
-                        axes_files=None):
-    return preview_files(video_path, script_file, reference_file, use_reference, scene_threshold, axes_files,
-                         split_scenes_on=False)
-
-
-def _preview_apply(job: PreviewJob, edits: str) -> int | None:
-    """Take the actions edited in the player (every axis) into the job; how many, None when nothing was edited."""
-    ed = parse_axis_edits(edits)
-    if not ed:
-        return None
-    if ed.main is not None:
-        job.script = hand_edited(job.script, ed.main)
-    for axis, acts in ed.axes.items():
-        job.axes[axis] = hand_edited(job.axes.get(axis, job.script), simplify(acts))
-    return ed.count()
-
-
-def _preview_write(job: PreviewJob) -> tuple[list[str], list[str] | None]:
-    """Write the script and its axes (and, with axes, the file holding all of them) to the output: (the main file and
-    the axis files, the merged file or None)."""
-    written = save_both(job.script, job.axes, _preview_out(job))
-    merged = [str(p) for p in written if p.parent.name == MERGED_DIR]
-    return [str(p) for p in written if p.parent.name != MERGED_DIR], merged or None
-
-
-def preview_rescene(job: PreviewJob | None, threshold: float, t_ms: float, play: bool, edits: str = ""):
-    """預覽 tab: split the scenes again at another threshold (no decoding). Unsaved edits are saved first, as a flip
-    does, since the player is rebuilt."""
-    if job is None:
-        return gr.update(), job, gr.update(), gr.update(), t("web.pv.load_first_hint"), gr.update()
-    if job.diffs is None:
-        return gr.update(), job, gr.update(), gr.update(), t("web.pv.no_scenes_hint"), gr.update()
-    saved = _preview_apply(job, edits) is not None
-    job.split(float(threshold))
-    msg = preview_summary(job) + (t("web.pv.saved_first") if saved else "")
-    out, merged = _preview_write(job) if saved or job.out_path else (gr.update(), gr.update())  # the same files again
-    return (preview(job.video, job.script, job.reference, job.scene_list(), max(0.0, t_ms), play, axes=job.axes), job,
-            out, merged, msg, preview_table(job))
-
-
-def _preview_out(job: PreviewJob) -> Path:
-    if job.out_path is None:
-        out_dir = OUTPUT_DIR / time.strftime("%Y%m%d-%H%M%S")
-        out_dir.mkdir(parents=True, exist_ok=True)
-        job.out_path = out_dir / f"{job.name}.funscript"
-    return job.out_path
-
-
-def preview_save(job: PreviewJob | None, t_ms: float, play: bool, edits: str = ""):
-    """預覽 tab: write the actions edited in the player (every axis)."""
-    if job is None:
-        raise gr.Error(t("web.err.load_preview_first"))
-    n = _preview_apply(job, edits)
-    if n is None:
-        return gr.update(), job, gr.update(), gr.update(), t("web.msg.no_edits"), gr.update()
-    out, merged = _preview_write(job)
-    return (preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes), job, out, merged,
-            t("web.pv.saved_edits", n=n), preview_table(job))
-
-
-def preview_flip(job: PreviewJob | None, t_ms: float, play: bool, edits: str = ""):
-    if job is None:
-        raise gr.Error(t("web.err.load_preview_first"))
-    k = scene_at(job.starts, t_ms)
-    if k is None:
-        raise gr.Error(t("web.err.no_position"))
-    return _preview_flip_scene(job, k, t_ms, play, edits)
-
-
-def preview_flip_row(job: PreviewJob | None, t_ms: float, play: bool, edits: str, evt: gr.SelectData):
-    """A click in the 預覽 tab's scene table: flips the row's scene when it is in the flip column."""
-    if job is None or evt.index is None or evt.index[1] != PREVIEW_COLUMNS.index(FLIP_COLUMN):
-        return (gr.update(),) * 6
-    return _preview_flip_scene(job, int(evt.row_value[0]), max(0.0, t_ms if t_ms is not None else 0.0), bool(play),
-                               edits)
-
-
-def _preview_flip_scene(job: PreviewJob, k: int, t_ms: float, play: bool, edits: str = ""):
-    _preview_apply(job, edits)  # unsaved edits: keep them
-    end = job.ends[k] if k < len(job.ends) else float("inf")
-    job.script = mirror_span(job.script, job.starts[k], end, job.lo, job.hi)  # the other axes stay as they are
-    job.flipped ^= {k}
-    out, merged = _preview_write(job)
-    msg = t("web.flipped_scene" if k in job.flipped else "web.unflipped_scene", k=k,
-            start=format(job.starts[k] / 1000, ".1f"), end=format(end / 1000, ".1f"),
-            flips=", ".join(map(str, sorted(job.flipped))) or t("web.none"))
-    return (preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes), job, out, merged,
-            msg, preview_table(job))
 
 
 # --- 工具 tab: merge the axis files of a multi-axis script into one file, or split such a file ----------------------
@@ -1151,9 +991,20 @@ class Job:
     copy_to: Path | None = None  # also written here (beside a local video), kept up to date like out_path
     local: bool = False  # the video was given by its path, not uploaded
     axis_manual: dict[str, Funscript] = field(default_factory=dict)  # axes edited by hand: they replace the derived ones
+    revision: int = 0  # counted up at every save of the 編輯 tab (the output changed there)
+    shown: int = 0  # the revision the 產生 tab last showed, to show it again when the 編輯 tab saved since
 
     def scene_list(self) -> list[tuple[float, int, bool]]:
         return [(p.scene.start_ms, p.scene.index, p.flipped) for p in self.result.plans]
+
+
+def job_axes(job: Job) -> dict[str, Funscript]:
+    """The job's other axes: derived from its script, except those edited by hand (also the ones the settings do not
+    make)."""
+    axes = derive_axes(job.result.funscript, job.result.plans, job.opts)
+    if job.axis_manual:
+        axes = {a: job.axis_manual.get(a, axes.get(a)) for a in multiaxis.AXIS_IDS[1:] if a in axes or a in job.axis_manual}
+    return axes
 
 
 def save_job(job: Job) -> tuple[list[Path], dict[str, Funscript]]:
@@ -1161,9 +1012,7 @@ def save_job(job: Job) -> tuple[list[Path], dict[str, Funscript]]:
     its copy beside the video); returns the files of the output and the axes. A copy beside the video never replaces an axis file funscript-gen
     did not make."""
     script = job.result.funscript
-    axes = derive_axes(script, job.result.plans, job.opts)
-    if job.axis_manual:  # the axes edited by hand stay as they are, also those the settings do not make
-        axes = {a: job.axis_manual.get(a, axes.get(a)) for a in multiaxis.AXIS_IDS[1:] if a in axes or a in job.axis_manual}
+    axes = job_axes(job)
     written = save_both(script, axes, job.out_path)
     if job.copy_to is not None:
         keep = [merged_path(job.copy_to), *(p for p in (axis_path(job.copy_to, a) for a in axes) if not replaceable(p))]  # the merged file has the main file's name: not beside the video
@@ -1173,7 +1022,7 @@ def save_job(job: Job) -> tuple[list[Path], dict[str, Funscript]]:
 
 def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
     """(output file, summary, plot, scene table, player) for the job's current script."""
-    from funscript_gen.report import plot_result, possibly_inverted, scene_headers, scene_rows, unsure_scenes
+    from funscript_gen.report import plot_result, possibly_inverted, scene_headers, unsure_scenes
 
     script = job.result.funscript
     written, axes = save_job(job)
@@ -1207,78 +1056,413 @@ def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
                      scene_regions(job.result.plans), axes=axes, unsure=unsure, manual_axes=set(job.axis_manual),
                      opts=job.opts, auto=True)
     merged = [str(p) for p in written if p.parent.name == MERGED_DIR]
+    job.shown = job.revision
     return ([str(p) for p in written if p.parent.name != MERGED_DIR], "\n\n".join(lines), fig,
-            gr.update(value=scene_rows(job.result), headers=scene_headers()), player, merged or None)
+            gr.update(value=job_scene_rows(job), headers=scene_headers()), player, merged or None)
 
 
-def flip_scene(job: Job, number: int, start_ms: float = 0.0, play: bool = False):
-    """Flip one scene (by its number) of the job's script and rewrite the output file."""
+def job_scene_rows(job: Job) -> list[list]:
+    """The 產生 tab's scene table: the report's rows, where the flip column shows only whether the scene is flipped
+    (flipping is done in the 編輯 tab)."""
+    from funscript_gen.report import FLIP_COLUMN, SCENE_COLUMNS, flip_label, scene_rows
+
+    col = SCENE_COLUMNS.index(FLIP_COLUMN)
+    rows = scene_rows(job.result)
+    for row, plan in zip(rows, job.result.plans):
+        if plan.signal is not None and len(plan.signal.actions) and not plan.flipped:
+            row[col] = ""
+        else:
+            row[col] = flip_label(plan)
+    return rows
+
+
+# The columns of a scene's row in the report that the player's scene panel shows (the rest is in the player itself).
+SCENE_INFO_COLUMNS = ("mode", "direction", "axis", "roi", "body parts", "actions", "rotation", "note")  # the first two always show
+
+
+def job_scene_info(job: Job) -> dict[int, dict[str, str]]:
+    """Per scene number, the report's row of the scene as label -> text for the player's scene panel (empty and "-"
+    values left out)."""
+    from funscript_gen.report import SCENE_COLUMNS, scene_headers, scene_rows
+
+    heads = dict(zip(SCENE_COLUMNS, scene_headers()))
+    info = {}
+    for row, plan in zip(scene_rows(job.result), job.result.plans):
+        cells = dict(zip(SCENE_COLUMNS, row))
+        info[plan.scene.index] = {heads[c]: str(cells[c]) for c in SCENE_INFO_COLUMNS if str(cells[c]) not in ("", "-")}
+    return info
+
+
+# --- 編輯 tab ------------------------------------------------------------------------------------------------------
+
+@dataclass
+class EditSession:
+    """What the 編輯 tab works on: a Job (the 產生 tab's run, the same object, so a new run there carries its flips on)
+    or a PreviewJob (files loaded in the tab), with one interface for the player and the handlers. `rebuild` tells
+    after `apply` whether the player has to be made again to show the saved result (a job's derived axes follow its
+    script); a save that changes nothing else is only marked as saved in the player (markSaved)."""
+    job: Job | PreviewJob
+    rebuild: bool = False
+
+    @property
+    def source(self) -> str:
+        return "gen" if isinstance(self.job, Job) else "files"
+
+    @property
+    def video(self) -> Path:
+        return self.job.video
+
+    @property
+    def script(self) -> Funscript:
+        return self.job.result.funscript if self.source == "gen" else self.job.script
+
+    @property
+    def axes(self) -> dict[str, Funscript]:
+        return job_axes(self.job) if self.source == "gen" else self.job.axes
+
+    @property
+    def reference(self) -> Funscript | None:
+        return self.job.reference
+
+    @property
+    def can_rescene(self) -> bool:
+        return self.source == "files" and self.job.diffs is not None
+
+    @property
+    def script_name(self) -> str:
+        return self.job.out_path.name if self.source == "gen" else f"{self.job.name}.funscript"
+
+    @property
+    def flip_range(self) -> tuple[int, int]:
+        """The positions a flipped scene is mirrored within: the settings' range for a job, the loaded script's own
+        lowest and highest (fixed at load, so a flip undoes exactly) for files."""
+        if self.source == "gen":
+            sig = self.job.opts.signal
+            return int(sig.pos_low), int(sig.pos_high)
+        return self.job.lo, self.job.hi
+
+    def scene_list(self) -> list[tuple[float, int, bool]]:
+        return self.job.scene_list()
+
+    def scene_info(self) -> dict[int, dict[str, str]]:
+        """Per scene number, what the player's scene panel tells about it (label -> text)."""
+        if self.source == "gen":
+            return job_scene_info(self.job)
+        job = self.job
+        info = {}
+        for k, (t0, t1) in enumerate(zip(job.starts, job.ends)):
+            n = sum(1 for a in job.script.actions if t0 <= a.at < t1)
+            strength = cut_strength(job.diffs, t0) if job.diffs is not None else None
+            if k == 0:
+                note = ""
+            elif k < len(job.continued) and job.continued[k]:
+                note = t("web.pv.note_chunk")
+            elif strength is not None and strength < job.threshold * 1.25:
+                note = t("web.pv.note_cut")
+            else:
+                note = ""
+            rows = {t("web.pcol.actions"): str(n),
+                    t("web.pcol.cut_strength"): "" if strength is None or k == 0 else format(strength, ".1f"),
+                    t("web.pcol.note"): note}
+            info[k] = {label: text for label, text in rows.items() if text}
+        return info
+
+    def apply(self, edits: str | AxisEdits | None) -> int | None:
+        """Take what the player edited (its getEdits) into the job: how many things changed, None when nothing did.
+        Nothing is written; see `write`."""
+        ed = edits if isinstance(edits, AxisEdits) else parse_axis_edits(edits)
+        if not ed:
+            return None
+        if self.source == "gen":
+            n = apply_edits(self.job, ed)
+            self.rebuild = bool(ed.flips or ed.main is not None or ed.relink)
+        else:
+            n = _apply_preview_edits(self.job, ed)
+            self.rebuild = False
+        return n
+
+    def flip(self, k: int) -> None:
+        """Flip scene `k` as a whole, as the player's 反轉此鏡頭 does (the scene's start to the next one's)."""
+        if self.source == "gen":
+            flip_job_scene(self.job, k)
+        else:
+            job = self.job
+            end = job.ends[k] if k < len(job.ends) else float("inf")
+            job.script = mirror_span(job.script, job.starts[k], end, job.lo, job.hi)  # the other axes stay as they are
+            job.flipped ^= {k}
+
+    def write(self) -> tuple[list[str], list[str] | None]:
+        """Write the script and its axes (with axes, the file holding all of them too) to the output: (the main file and
+        the axis files, the merged file or None)."""
+        if self.source == "gen":
+            written, _ = save_job(self.job)
+            self.job.revision += 1
+        else:
+            written = save_both(self.job.script, self.job.axes, _preview_out(self.job))
+        merged = [str(p) for p in written if p.parent.name == MERGED_DIR]
+        return [str(p) for p in written if p.parent.name != MERGED_DIR], merged or None
+
+    def player(self, t_ms: float = 0.0, play: bool = False) -> str:
+        """The 編輯 tab's player (editable), resuming at `t_ms`."""
+        job = self.job
+        if self.source == "gen":
+            from funscript_gen.report import possibly_inverted, unsure_scenes
+
+            return preview(job.video, self.script, job.reference, job.scene_list(), t_ms, play,
+                           possibly_inverted(job.result), scene_regions(job.result.plans), axes=self.axes,
+                           unsure=unsure_scenes(job.result), manual_axes=set(job.axis_manual), opts=job.opts,
+                           auto=True, editable=True, scene_info=self.scene_info(), flip_range=self.flip_range)
+        return preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes,
+                       editable=True, scene_info=self.scene_info(), flip_range=self.flip_range,
+                       can_rescene=self.can_rescene)
+
+
+def _scene_plan(job: Job, number: int):
     plan = next((p for p in job.result.plans if p.scene.index == number), None)
     if plan is None or plan.signal is None or not len(plan.signal.actions):
         raise gr.Error(t("web.err.scene_empty", number=number))
+    return plan
+
+
+def _note_flips(script: Funscript, job: Job) -> None:
+    """The flipped scenes in the notes of the metadata, as the pipeline writes them."""
+    if "notes" in script.metadata:
+        script.metadata["notes"] = re.sub(r"flipped=\[[^\]]*\]", f"flipped={flipped_scenes(job.result.plans)}",
+                                          script.metadata["notes"])
+
+
+def flip_job_scene(job: Job, number: int) -> None:
+    """Flip one scene (by its number) of the job's script, within the settings' range. Without hand edits the script
+    is built again from the scenes; with them it is mirrored, since building it again would drop the edits."""
+    plan = _scene_plan(job, number)
     toggle_flip(plan)
     job.manual ^= {number}
-    if job.edited:  # rebuilding from the scenes would drop the hand edits: mirror the edited script instead
+    if job.edited:
         sig = job.opts.signal
         script = mirror_span(job.result.funscript, plan.scene.start_ms, plan.scene.end_ms, sig.pos_low, sig.pos_high)
-        if "notes" in script.metadata:
-            script.metadata["notes"] = re.sub(r"flipped=\[[^\]]*\]", f"flipped={flipped_scenes(job.result.plans)}",
-                                              script.metadata["notes"])
+        _note_flips(script, job)
         job.result.funscript = script
     else:
         refinalize(job.result, job.opts)
-    msg = t("web.flipped_scene_job" if plan.flipped else "web.unflipped_scene_job", k=number,
-            start=format(plan.scene.start_ms / 1000, ".1f"), end=format(plan.scene.end_ms / 1000, ".1f"))
-    return (*job_outputs(job, start_ms, play), msg)
 
 
-def flip_from_table(job: Job | None, t_ms: float, play: bool, edits: str, evt: gr.SelectData):
-    """A click in the scene table: flips the row's scene when it is in the flip column, keeping unsaved edits and the
-    player's place (read from the player, like the 反轉 button)."""
-    from funscript_gen.report import SCENE_COLUMNS
+def apply_edits(job: Job, edits: str | AxisEdits | None) -> int | None:
+    """Take the edits of the 編輯 tab's player into the job: the main axis, the manual axes and the scenes flipped;
+    how many things were edited, or None when nothing changed. An axis edited by hand stays as it is when the script
+    changes (the derived axes follow it); one given back (`relink`) is derived again.
 
-    if job is None or evt.index is None or evt.index[1] != SCENE_COLUMNS.index(FLIP_COLUMN):
-        return (gr.update(),) * 7
-    apply_edits(job, edits)  # unsaved edits: keep them
-    return flip_scene(job, int(evt.row_value[0]), max(0.0, t_ms if t_ms is not None else 0.0), bool(play))
-
-
-def apply_edits(job: Job, edits: str) -> int | None:
-    """Take the actions edited in the player into the job's script (the main axis) and its manual axes; how many
-    actions were edited, or None when nothing changed. An axis edited by hand stays as it is when the script changes
-    (the derived axes follow it); one given back (`relink`) is derived again."""
-    ed = parse_axis_edits(edits)
+    A flip is mirrored in the player's main axis. When the script has no hand edits, before or in this save, the flips
+    are made on the job as `flip_job_scene` does (the script built again from the scenes, which is what a flip of the
+    unedited script has always been) and the player's main axis is not used; otherwise the player's main axis is the
+    script, flips included."""
+    ed = edits if isinstance(edits, AxisEdits) else parse_axis_edits(edits)
     if not ed:
         return None
-    if ed.main is not None:
-        job.result.funscript = hand_edited(job.result.funscript, ed.main)
+    plans = {k: _scene_plan(job, k) for k in sorted(ed.flips)}  # before anything changes: a scene without actions fails
+    hand = ed.main is not None and (ed.main_hand or job.edited or not ed.flips)
+    for k, plan in plans.items():
+        toggle_flip(plan)
+        job.manual ^= {k}
+    if hand:
+        script = hand_edited(job.result.funscript, ed.main)
+        _note_flips(script, job)
+        job.result.funscript = script
         job.edited = True
+    elif plans and job.edited:  # hand edits saved before: mirror them (the player sent no change of the main axis)
+        sig = job.opts.signal
+        script = job.result.funscript
+        for plan in plans.values():
+            script = mirror_span(script, plan.scene.start_ms, plan.scene.end_ms, sig.pos_low, sig.pos_high)
+        _note_flips(script, job)
+        job.result.funscript = script
+    elif plans:
+        refinalize(job.result, job.opts)
     for axis, acts in ed.axes.items():
-        job.axis_manual[axis] = hand_edited(job.result.funscript, simplify(acts))
+        if axis != multiaxis.MAIN_AXIS:
+            job.axis_manual[axis] = hand_edited(job.result.funscript, simplify(acts))
     for axis in ed.relink:
         job.axis_manual.pop(axis, None)
-    return ed.count()
+    return ed.count() - (len(ed.main) if ed.main is not None and not hand else 0)  # the main axis not used is not counted
 
 
-def save_edits(job: Job | None, t_ms: float, play: bool, edits: str = ""):
-    """產生 tab: write the actions edited in the player to the output file."""
-    if job is None:
-        raise gr.Error(t("web.err.generate_first"))
-    n = apply_edits(job, edits)
+def _apply_preview_edits(job: PreviewJob, ed: AxisEdits) -> int | None:
+    """The same for files: the player's main axis is the script (flips included); the flips only mark the scenes."""
+    if ed.main is not None:
+        job.script = hand_edited(job.script, ed.main)
+    for axis, acts in ed.axes.items():
+        if axis != multiaxis.MAIN_AXIS:
+            job.axes[axis] = hand_edited(job.axes.get(axis, job.script), simplify(acts))
+    job.flipped ^= ed.flips
+    return ed.count() - (len(ed.main) if ed.main is not None and ed.flips and not ed.main_hand else 0)  # a flip's mirror is one change
+
+
+def _preview_out(job: PreviewJob) -> Path:
+    if job.out_path is None:
+        out_dir = OUTPUT_DIR / time.strftime("%Y%m%d-%H%M%S")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        job.out_path = out_dir / f"{job.name}.funscript"
+    return job.out_path
+
+
+# What a handler of the 編輯 tab gives back, in the order of the page's components (webui_layout.build): the player
+# (a gr.update() leaves it as it is), the session, the two file boxes, the message, the line naming the source, the row
+# of file boxes, the row of the sensitivity slider and its button, the "load files" accordion and the slider.
+EDIT_VIEW = ("player", "session", "out", "merged", "msg", "head", "files", "rescene", "load", "threshold")
+
+
+def edit_head(session: EditSession | None) -> str:
+    if session is None:
+        return t("web.edit.empty")
+    return t("web.edit.source", video=session.video.name, script=session.script_name,
+             source=t("web.edit.from_" + session.source))
+
+
+def edit_view(session: EditSession | None, msg: str = "", t_ms: float = 0.0, play: bool = False, **changes) -> tuple:
+    """The values of EDIT_VIEW for `session` shown anew: its player at `t_ms`, its source, the row of the sensitivity
+    slider only when its scenes can be split again. `changes` replace values by their name in EDIT_VIEW."""
+    if session is None:
+        values = dict(player="", session=None, out=None, merged=None, msg=msg, head=edit_head(None),
+                      files=gr.update(visible=False), rescene=gr.update(visible=False), load=gr.update(open=True),
+                      threshold=gr.update())
+    else:
+        values = dict(player=session.player(t_ms, play), session=session, out=gr.update(), merged=gr.update(),
+                      msg=msg, head=edit_head(session), files=gr.update(visible=True),
+                      rescene=gr.update(visible=session.can_rescene), load=gr.update(open=False),
+                      threshold=gr.update(value=session.job.threshold) if session.can_rescene else gr.update())
+    values.update(changes)
+    return tuple(values[k] for k in EDIT_VIEW)
+
+
+def edit_same(**changes) -> tuple:
+    """The values of EDIT_VIEW that leave everything as it is, but for `changes`."""
+    values = {k: gr.update() for k in EDIT_VIEW} | changes
+    return tuple(values[k] for k in EDIT_VIEW)
+
+
+def edit_autosave(session: EditSession | None, t_ms: float = -1.0, play: bool = False, edits: str = ""):
+    """Before the tab's source changes: write what is edited and not saved yet. Returns (output files, merged file,
+    message); nothing is changed when there is nothing to save."""
+    n = session.apply(edits) if session is not None else None
     if n is None:
-        return (*(gr.update(),) * 6, t("web.msg.no_edits"))
-    return (*job_outputs(job, t_ms, play), t("web.saved_edits_job", n=n))
+        return gr.update(), gr.update(), gr.update()
+    out, merged = session.write()
+    return out, merged, t("web.edit.autosaved", n=n)
 
 
-def flip_at_time(job: Job | None, t_ms: float, play: bool, edits: str = ""):
+def edit_save(session: EditSession | None, t_ms: float = 0.0, play: bool = False, edits: str = ""):
+    """編輯 tab: write what was edited in the player (points, axes and flipped scenes). The player is made again only
+    where the result differs from what it shows (a job's derived axes), otherwise it is just marked as saved."""
+    if session is None:
+        raise gr.Error(t("web.err.load_edit_first"))
+    n = session.apply(edits)
+    if n is None:
+        return edit_same(msg=t("web.msg.no_edits"))
+    out, merged = session.write()
+    changes = {"player": session.player(max(0.0, t_ms), play)} if session.rebuild else {}
+    return edit_same(session=session, out=out, merged=merged, msg=t("web.edit.saved", n=n),
+                     head=edit_head(session), **changes)
+
+
+def edit_from_job(job: Job | None, session: EditSession | None, t_ms: float = 0.0, play: bool = False,
+                  edits: str = ""):
+    """The 產生 tab's 編輯 button (and the 批次 tab's 開啟): the job is edited in the 編輯 tab. What is edited there and
+    not saved yet is written first. Returns EDIT_VIEW and the tabs, which show the 編輯 tab."""
     if job is None:
         raise gr.Error(t("web.err.generate_first"))
-    apply_edits(job, edits)  # unsaved edits: keep them
-    starts = [p.scene.start_ms for p in job.result.plans]
-    k = scene_at(starts, t_ms)
-    if k is None:
-        raise gr.Error(t("web.err.no_position"))
-    return flip_scene(job, job.result.plans[k].scene.index, t_ms, play)
+    saved = ""
+    if session is not None:
+        n = session.apply(edits)
+        if n is not None:
+            session.write()
+            saved = t("web.edit.autosaved", n=n)
+    new = EditSession(job)
+    msg = (saved + t("sep.note") if saved else "") + t("web.edit.opened", name=job.video.name)
+    return (*edit_view(new, msg), gr.Tabs(selected="edit"))
+
+
+def open_batch_job(jobs: dict | None, label: str | None, session: EditSession | None = None, t_ms: float = 0.0,
+                   play: bool = False, edits: str = ""):
+    """批次: one finished video is edited in the 編輯 tab, where it can be checked, flipped and edited like a run of
+    its own."""
+    job = (jobs or {}).get(label or "")
+    if job is None:
+        raise gr.Error(t("web.err.pick_job"))
+    return edit_from_job(job, session, t_ms, play, edits)
+
+
+def gen_refresh(job: Job | None):
+    """The 產生 tab is shown again: when the 編輯 tab saved since it last showed the job, its result is shown anew
+    (file boxes, summary, plot, scene table, player, merged file)."""
+    if job is None or job.shown == job.revision:
+        return (gr.update(),) * 6
+    return job_outputs(job)
+
+
+def edit_load(video_path, script_file, reference_file, use_reference=False, scene_threshold=30.0, axes_files=None,
+              detect_scenes=True, progress=gr.Progress()):
+    """編輯 tab: load a video and a funscript (with the other axes of a multi-axis script and, as a gray line, a
+    reference); the scenes are detected unless `detect_scenes` is off (the whole video is then one scene)."""
+    if LOCAL_FILES:  # the boxes hold paths
+        video_path, script_file = local_video(video_path), local_script(script_file)
+        reference_file = local_script(reference_file) if use_reference else None
+        axes_files = local_scripts(axes_files)
+    video_path = next(iter(_paths(video_path)), None)  # the video box takes several files
+    if not video_path:
+        raise gr.Error(t("web.err.need_video"))
+    scripts = [*_paths(script_file), *_paths(axes_files)]  # the script box takes the axis files of a script too
+    if not scripts:
+        raise gr.Error(t("web.err.need_script"))
+    script_file, axis_files = main_and_axes(scripts)
+    try:
+        script = Funscript.load(script_file)
+        axes = multiaxis.load_separate(script_file, axis_files).funscripts()[1]
+        reference = Funscript.load(reference_file) if use_reference and reference_file else None
+    except Exception as e:  # noqa: BLE001
+        raise gr.Error(t("web.err.script_unreadable", e=e))
+    video = Path(video_path)
+    _pv_cancel.clear()
+    diffs = None
+    try:
+        duration = max(probe(video).duration_ms, 1.0)
+        if detect_scenes:
+            shown = [-1]
+
+            def on_frame(ms: float) -> None:
+                if _pv_cancel.is_set():
+                    raise Cancelled
+                pct = int(min(1.0, ms / duration) * 100)
+                if pct != shown[0]:  # one update per percent: the bar and the number then move together
+                    shown[0] = pct
+                    progress(pct / 100, desc=t("web.progress.detect_scenes"))
+
+            diffs = frame_diffs(video, on_frame=on_frame)
+    except Cancelled:
+        return edit_same(msg=t("web.pv.cancelled"))
+    except Exception as e:  # noqa: BLE001
+        raise gr.Error(t("web.err.video_unreadable", e=e))
+    pos = [a.pos for a in script.actions] or [0, 100]
+    job = PreviewJob(video, script, reference, [], [], min(pos), max(pos), output_stem(Path(script_file).stem),
+                     diffs=diffs, axes=axes)
+    if diffs is not None:
+        job.split(float(scene_threshold))
+    else:  # no scene detection: the whole video is one scene
+        job.starts, job.ends, job.continued = [0.0], [duration], [False]
+    return edit_view(EditSession(job), preview_summary(job))
+
+
+def edit_rescene(session: EditSession | None, threshold: float, t_ms: float, play: bool, edits: str = ""):
+    """編輯 tab: split the scenes again at another threshold (no decoding). Unsaved edits are saved first, since the
+    player is made again."""
+    if session is None:
+        return edit_same(msg=t("web.pv.load_first_hint"))
+    if not session.can_rescene:
+        return edit_same(msg=t("web.pv.no_scenes_hint"))
+    job = session.job
+    saved = session.apply(edits) is not None
+    job.split(float(threshold))
+    msg = preview_summary(job) + (t("web.pv.saved_first") if saved else "")
+    out, merged = session.write() if saved or job.out_path else (gr.update(), gr.update())  # the same files again
+    return edit_view(session, msg, max(0.0, t_ms), play, out=out, merged=merged)
 
 
 def check_connection(base_url=None, api_key="", model="", bbox_format="", concurrency=None, backend=None,
@@ -1541,17 +1725,6 @@ def run_batch_ui(files, local_paths, *values, progress=None):
 run_batch_ui.__signature__ = inspect.Signature(
     [inspect.Parameter(n, inspect.Parameter.POSITIONAL_OR_KEYWORD) for n in ("files", "local_paths", *FORM_NAMES)]
     + [inspect.Parameter("progress", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=gr.Progress())])
-
-
-def open_batch_job(jobs: dict | None, label: str | None):
-    """批次: show one finished video in the 產生 tab, where it can be checked, flipped and edited like a run of its
-    own (pressing 產生 there with new output settings reuses its analysis)."""
-    job = (jobs or {}).get(label or "")
-    if job is None:
-        raise gr.Error(t("web.err.pick_job"))
-    # A local video goes into the path box: the upload box only takes files Gradio may serve.
-    video, local = (None, str(job.video)) if job.local else (str(job.video), "")
-    return (*job_outputs(job), job, t("web.batch.opened", name=job.video.name), video, local, gr.Tabs(selected="gen"))
 
 
 # Radios with elem_classes "segmented" (Opt.control) drawn as one bar of joined buttons, the chosen one filled.

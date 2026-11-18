@@ -85,6 +85,25 @@ footer { display: none !important; }
 .label-wrap { font-weight: 600; padding-top: 10px !important; padding-bottom: 10px !important; }
 .label-wrap > span { font-weight: 600; }
 .accordion, .block.accordion { margin-bottom: 6px; }
+/* Buttons the editing player presses (it is an iframe): in the page and clickable, but not to be seen. */
+.fg-hidden { position: absolute !important; width: 1px !important; height: 1px !important; min-width: 0 !important;
+  padding: 0 !important; margin: 0 !important; overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+/* The Edit tab's source line: what is loaded, the last message (two lines at most) and the scene sensitivity, in a row
+   as low as can be, so that the editor below fits the window. */
+.fg-edit-src { flex-wrap: nowrap !important; align-items: center !important; gap: 12px !important; min-height: 40px; }
+.fg-edit-src > .fg-edit-head { flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; }
+.fg-edit-src > #edit-msg { flex: 1 1 0 !important; min-width: 0 !important; }
+.fg-edit-src .prose p { margin: 0 !important; }
+#edit-msg p { font-size: .82rem; line-height: 1.3; color: var(--body-text-color-subdued); display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fg-edit-thr { flex: 0 0 auto !important; width: 400px !important; flex-wrap: nowrap !important; align-items: center !important; }
+.fg-thr { padding: 4px 8px !important; }
+.fg-thr [class*="min_value"], .fg-thr [class*="max_value"] { display: none !important; }
+.fg-thr .head, .fg-thr [class*="head"] { margin-bottom: 0 !important; }
+.column:has(> .fg-edit-src) { gap: 6px !important; }
+.fg-load { padding: 0 !important; margin-bottom: 0 !important; }
+.fg-load .label-wrap { padding-top: 4px !important; padding-bottom: 4px !important; }
+#edit-player { padding: 0 !important; }
 .fg-drop { border: 2px dashed transparent; border-radius: var(--radius-lg); padding: 2px; transition: border-color .1s; }
 .fg-drop.fg-over { border-color: var(--color-accent); background: var(--background-fill-secondary); }
 """
@@ -205,14 +224,14 @@ def build() -> gr.Blocks:
     from funscript_gen.webui import (
         apply_language, ask_clear, ask_ollama_clear, backend_changed, backend_choices, batch_columns,
         bbox_choices, cancel_run, check_connection, choose, clear_ollama, clear_outputs, current_settings,
-        delete_expired, drop_arrived, fetch_models, flip_at_time, flip_from_table, FORM_NAMES, LANG_KEY, load_last_form,
+        delete_expired, drop_arrived, edit_autosave, edit_from_job, edit_head, edit_load, edit_rescene, edit_save,
+        EDIT_VIEW, fetch_models, FORM_NAMES, gen_refresh, LANG_KEY, load_last_form,
         LOCAL_FILES, ollama_mode_choices, ollama_status, open_batch_job, open_output_dir, output_list_html,
-        output_status, output_store, pick_language, preview_cancel, preview_files, preview_files_whole,
-        preview_flip, preview_flip_row, preview_rescene, preview_save, preview_video_uploaded,
+        output_status, output_store, pick_language, player_js, preview_cancel, preview_video_uploaded,
         refresh_outputs, remember_form, remember_settings_tab, restore_form, run, run_batch_ui, run_ollama, save_beside,
-        save_edits, save_last_form, save_retention, save_settings, SCRIPT_SUFFIXES, toggle_reference,
+        save_last_form, save_retention, save_settings, SCRIPT_SUFFIXES, toggle_reference,
         tool_cleared, tool_headers, tool_inspect, tool_run, tool_where_changed, translated_components, typed,
-        ui, _ai_status, _last_file, _PLAYER_TIME_JS, _translated, _url_placeholder,
+        ui, _ai_status, _last_file, _translated, _url_placeholder,
     )
     settings = current_settings()
     _translated.clear()
@@ -223,7 +242,7 @@ def build() -> gr.Blocks:
             ui(gr.Markdown, value=L("web.header.tagline"), elem_classes=["fg-tagline"], container=False, min_width=0)
             gr.Markdown(f"v{__version__}", elem_classes=["fg-version"], container=False, min_width=0)
         with gr.Tabs() as tabs:
-            with ui(gr.Tab, label=L("web.tab.gen"), id="gen"):
+            with ui(gr.Tab, label=L("web.tab.gen"), id="gen") as gen_tab:
                 with gr.Row():
                     with gr.Column(scale=2):
                         if LOCAL_FILES:  # no uploads: the files are read where they are
@@ -269,16 +288,15 @@ def build() -> gr.Blocks:
                     with gr.Column(scale=3):
                         ui(gr.Markdown, value=L("web.gen.preview_title"))
                         gen_empty = ui(gr.Markdown, value=L("web.gen.empty"), elem_classes=["fg-empty"], container=False)
+                        # The player is tall: the button that hands the result to the 編輯 tab is above it.
+                        with gr.Row(visible=False) as gen_edit_row:
+                            edit_btn = ui(gr.Button, value=L("web.gen.edit_btn"), variant="primary", size="sm",
+                                          scale=0, min_width=100)
+                            gen_msg = gr.Markdown("")
                         # The player stays outside the hidden column: a video set up while its box is display:none
                         # does not paint its first frame (checked with the 預覽 tab's player).
                         player = gr.HTML(elem_id="gen-player")
                         with gr.Column(visible=False) as gen_results:
-                            with gr.Row():
-                                flip_btn = ui(gr.Button, value=L("web.flip"), size="sm", scale=0, min_width=100)
-                                save_btn = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0, min_width=100)
-                                flip_msg = gr.Markdown("")
-                            with ui(gr.Accordion, label=L("web.help"), open=False):
-                                ui(gr.Markdown, value=L("web.gen.flip_help"))
                             with gr.Row():
                                 output_file = ui(gr.File, label=L("web.output_funscript"), file_count="multiple")
                                 merged_file = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
@@ -289,9 +307,6 @@ def build() -> gr.Blocks:
                                 interactive=False, wrap=True,
                             )
                         job = gr.State()
-                        cur_t = gr.Number(visible=False)
-                        cur_play = gr.Checkbox(visible=False)
-                        cur_edits = gr.Textbox(visible=False)
 
             with ui(gr.Tab, label=L("web.tab.batch")):
                 ui(gr.Markdown, value=L("web.batch.intro"))
@@ -320,58 +335,58 @@ def build() -> gr.Blocks:
                         batch_open = ui(gr.Button, value=L("web.batch.open"), scale=1, min_width=140)
                 batch_jobs = gr.State()
 
-            with ui(gr.Tab, label=L("web.tab.preview")):
-                ui(gr.Markdown, value=L("web.pv.intro"))
-                if LOCAL_FILES:
-                    pv_auto = ui(gr.Checkbox, label=L("web.pv.auto"), value=True, info=L("web.pv.auto_info"))
-                    _, pv_video, (pv_video_pick,) = path_row(
-                        "pv-video", "web.pv.video_local", {"video": "web.pick_video"},
-                        placeholder="web.gen.local_placeholder", info="web.pv.video_info", elem_id="pv-video")
-                    _, pv_script, (pv_script_pick,) = path_row(
-                        "pv-script", "web.pv.script_local", {"script": "web.pick_script"},
-                        placeholder="web.gen.local_script_placeholder", elem_id="pv-script")
-                    _, pv_axes, (pv_axes_pick,) = path_row(
-                        "pv-axes", "web.pv.axes_local", {"scripts": "web.tool.pick_scripts"},
-                        info="web.pv.axes_info", lines=2, elem_id="pv-axes")
-                    pv_ref_ctl, pv_ref, (pv_ref_pick,) = path_row(
-                        "pv-ref", "web.pv.reference", {"script": "web.pick"},
-                        placeholder="web.gen.local_script_placeholder", visible=False)
-                else:
-                    with gr.Row():
-                        pv_video = ui(gr.File, label=L("web.pv.video"), file_count="multiple",
-                                           file_types=["video", *SCRIPT_SUFFIXES], type="filepath", elem_id="pv-video")
-                        pv_script = ui(gr.File, label=L("web.pv.script"), file_count="multiple",
-                                       file_types=[".funscript", ".json"], type="filepath", elem_id="pv-script")
-                    pv_axes = gr.State(None)
-                    with gr.Row():
-                        pv_ref = pv_ref_ctl = ui(gr.File, label=L("web.pv.reference"),
-                                                 file_types=[".funscript", ".json"], type="filepath", visible=False)
-                with gr.Row(elem_classes=["fg-buttons"], equal_height=True):
-                    pv_btn = ui(gr.Button, value=L("web.pv.load"), variant="primary", scale=0, min_width=140)
-                    pv_whole = ui(gr.Button, value=L("web.pv.load_whole"), variant="secondary", scale=0, min_width=140)
-                    pv_cancel = ui(gr.Button, value=L("web.pv.cancel_load"), variant="secondary", scale=0, min_width=140)
-                with gr.Row(elem_classes=["fg-bottom"]):
-                    pv_threshold = _control(BY_NAME["scene_threshold"])
-                    pv_rescene = ui(gr.Button, value=L("web.pv.rescene"), variant="secondary", scale=0, min_width=140)
-                pv_player = gr.HTML(elem_id="pv-player")  # outside the hidden column, see the 產生 tab
-                with gr.Row():
-                    pv_flip = ui(gr.Button, value=L("web.flip"), size="sm", scale=0, min_width=100)
-                    pv_save = ui(gr.Button, value=L("web.save_edits"), size="sm", scale=0, min_width=100)
-                    pv_msg = gr.Markdown("", elem_id="pv-msg")
-                with ui(gr.Accordion, label=L("web.help"), open=False):
-                    ui(gr.Markdown, value=L("web.pv.help"))
-                with gr.Column(visible=False) as pv_results:
-                    with gr.Row():
-                        pv_out = ui(gr.File, label=L("web.pv.out"), file_count="multiple")
-                        pv_merged = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
-                    pv_scenes = ui(gr.Dataframe,
-                        label=L("web.pv.scenes"),
-                        interactive=False, wrap=True,
-                    )
-                pv_job = gr.State()
-                pv_t = gr.Number(visible=False)
-                pv_play = gr.Checkbox(visible=False)
-                pv_edits = gr.Textbox(visible=False)
+            with ui(gr.Tab, label=L("web.tab.edit"), id="edit"):
+                # The source: one line once something is loaded (what, and where it came from), the sensitivity of
+                # the scene detection beside it when the scenes can be split again.
+                with gr.Row(elem_classes=["fg-edit-src"], equal_height=True):
+                    edit_head_md = gr.Markdown(edit_head(None), elem_classes=["fg-edit-head"], container=False,
+                                               min_width=0)
+                    edit_msg = gr.Markdown("", elem_id="edit-msg", container=False, min_width=0)
+                    with gr.Row(visible=False, elem_classes=["fg-edit-thr"]) as pv_rescene_row:
+                        lo, hi, step = BY_NAME["scene_threshold"].slider
+                        pv_threshold = ui(gr.Slider, lo, hi, value=BY_NAME["scene_threshold"].default, step=step,
+                                          label=L("web.edit.sensitivity"), elem_classes=["fg-thr"])
+                        pv_rescene = ui(gr.Button, value=L("web.pv.rescene"), variant="secondary", size="sm",
+                                        scale=0, min_width=120)
+                with ui(gr.Accordion, label=L("web.edit.load_files"), open=True, elem_classes=["fg-load"]) as pv_load:
+                    if LOCAL_FILES:
+                        pv_auto = ui(gr.Checkbox, label=L("web.pv.auto"), value=True, info=L("web.pv.auto_info"))
+                        _, pv_video, (pv_video_pick,) = path_row(
+                            "pv-video", "web.pv.video_local", {"video": "web.pick_video"},
+                            placeholder="web.gen.local_placeholder", info="web.pv.video_info", elem_id="pv-video")
+                        _, pv_script, (pv_script_pick,) = path_row(
+                            "pv-script", "web.pv.script_local", {"script": "web.pick_script"},
+                            placeholder="web.gen.local_script_placeholder", elem_id="pv-script")
+                        _, pv_axes, (pv_axes_pick,) = path_row(
+                            "pv-axes", "web.pv.axes_local", {"scripts": "web.tool.pick_scripts"},
+                            info="web.pv.axes_info", lines=2, elem_id="pv-axes")
+                        pv_ref_ctl, pv_ref, (pv_ref_pick,) = path_row(
+                            "pv-ref", "web.pv.reference", {"script": "web.pick"},
+                            placeholder="web.gen.local_script_placeholder", visible=False)
+                    else:
+                        with gr.Row():
+                            pv_video = ui(gr.File, label=L("web.pv.video"), file_count="multiple",
+                                          file_types=["video", *SCRIPT_SUFFIXES], type="filepath", elem_id="pv-video")
+                            pv_script = ui(gr.File, label=L("web.pv.script"), file_count="multiple",
+                                           file_types=[".funscript", ".json"], type="filepath", elem_id="pv-script")
+                        pv_axes = gr.State(None)
+                        with gr.Row():
+                            pv_ref = pv_ref_ctl = ui(gr.File, label=L("web.pv.reference"),
+                                                     file_types=[".funscript", ".json"], type="filepath", visible=False)
+                    with gr.Row(elem_classes=["fg-buttons"], equal_height=True):
+                        pv_detect = ui(gr.Checkbox, label=L("web.pv.detect"), value=True, scale=0, min_width=200)
+                        pv_btn = ui(gr.Button, value=L("web.pv.load"), variant="primary", scale=0, min_width=140)
+                        pv_cancel = ui(gr.Button, value=L("web.pv.cancel_load"), variant="secondary", scale=0, min_width=140)
+                edit_player = gr.HTML(elem_id="edit-player")  # outside the hidden column, see the 產生 tab
+                with gr.Row(visible=False) as pv_results:
+                    pv_out = ui(gr.File, label=L("web.pv.out"), file_count="multiple")
+                    pv_merged = ui(gr.File, label=L("web.output_merged"), file_count="multiple")
+                edit_session = gr.State()
+                edit_t = gr.Number(visible=False)
+                edit_play = gr.Checkbox(visible=False)
+                edit_edits = gr.Textbox(visible=False)
+                # Buttons of the page that the player's own buttons press (the player is an iframe: no Gradio there).
+                edit_save_btn = gr.Button("save", elem_id="edit-save-button", elem_classes=["fg-hidden"])
 
             with ui(gr.Tab, label=L("web.tab.tools"), id="tools"):
                 ui(gr.Markdown, value=L("web.tool.intro"))
@@ -530,7 +545,7 @@ def build() -> gr.Blocks:
 
         def show_results(j):
             """The 產生 tab's result column replaces its empty-state note once there is a job."""
-            return gr.update(visible=j is not None), gr.update(visible=j is None)
+            return gr.update(visible=j is not None), gr.update(visible=j is None), gr.update(visible=j is not None)
 
         # Fires on restore, reset and presets too, so the sliders follow the remembered switches.
         for switch, row in toggles:
@@ -569,8 +584,9 @@ def build() -> gr.Blocks:
         run_btn.click(
             run,
             inputs=[video, video_local, reference, job, *form.values()],
-            outputs=[output_file, summary, plot, scenes, player, merged_file, job, flip_msg],
-        ).then(show_results, inputs=job, outputs=[gen_results, gen_empty]).then(refresh_outputs, outputs=out_listing)
+            outputs=[output_file, summary, plot, scenes, player, merged_file, job, gen_msg],
+        ).then(show_results, inputs=job, outputs=[gen_results, gen_empty, gen_edit_row]).then(
+            refresh_outputs, outputs=out_listing)
         cancel_btn.click(cancel_run, outputs=run_msg, queue=False)
         batch_btn.click(remember, inputs=list(form.values()), queue=False)
         batch_btn.click(lambda: "", outputs=batch_msg, queue=False)
@@ -581,11 +597,8 @@ def build() -> gr.Blocks:
         ).then(lambda rows: gr.update(visible=rows is not None and len(rows) > 0), inputs=batch_table,
                outputs=batch_results).then(refresh_outputs, outputs=out_listing)
         batch_cancel.click(cancel_run, outputs=batch_msg, queue=False)
-        batch_open.click(open_batch_job, inputs=[batch_jobs, batch_pick],
-                         outputs=[output_file, summary, plot, scenes, player, merged_file, job, flip_msg, video, video_local, tabs]
-                         ).then(show_results, inputs=job, outputs=[gen_results, gen_empty])
         if LOCAL_FILES:
-            drops = [video_local, reference, batch_local, pv_video, pv_script, pv_ref, pv_axes, tool_in, tool_out, pv_msg]
+            drops = [video_local, reference, batch_local, pv_video, pv_script, pv_ref, pv_axes, tool_in, tool_out, edit_msg]
             context = [batch_local, pv_auto, tool_auto]
             inbox.change(drop_arrived, inputs=[inbox, *context], outputs=drops)
             for zone, kind, button in (
@@ -604,13 +617,6 @@ def build() -> gr.Blocks:
             video.upload(lambda: "", outputs=video_local, queue=False)
         out_open.click(open_output_dir, outputs=out_msg)
         out_beside.input(save_beside, inputs=out_beside, outputs=set_out_msg, queue=False)
-        flipped = [output_file, summary, plot, scenes, player, merged_file, flip_msg]
-        scenes.select(flip_from_table, inputs=[job, cur_t, cur_play, cur_edits], outputs=flipped,
-                      js=_PLAYER_TIME_JS.format(id="gen-player"))
-        flip_btn.click(flip_at_time, inputs=[job, cur_t, cur_play, cur_edits], outputs=flipped,
-                       js=_PLAYER_TIME_JS.format(id="gen-player"))
-        save_btn.click(save_edits, inputs=[job, cur_t, cur_play, cur_edits], outputs=flipped,
-                       js=_PLAYER_TIME_JS.format(id="gen-player"))
         tool_inspected = [tool_plan, tool_msg, tool_table, tool_view, tool_merge, tool_split]
         tool_in.change(tool_inspect, inputs=tool_in, outputs=tool_inspected)
         if LOCAL_FILES:
@@ -619,31 +625,37 @@ def build() -> gr.Blocks:
             button.click(tool_run, inputs=[tool_plan, tool_where, tool_out, tool_keep],
                          outputs=[tool_result, tool_files]).success(tool_cleared, outputs=[tool_in, *tool_inspected])
 
-        def show_preview(j):
-            return gr.update(visible=j is not None)
-
-        pv_outputs = [pv_player, pv_job, pv_out, pv_merged, pv_msg, pv_scenes]
-        pv_js = _PLAYER_TIME_JS.format(id="pv-player")
+        # The 編輯 tab. The player's own values (where the video is, whether it plays, what was edited: player_js)
+        # come before the handler's other inputs; EDIT_VIEW is what the handlers give back.
+        edit_view = dict(player=edit_player, session=edit_session, out=pv_out, merged=pv_merged, msg=edit_msg,
+                         head=edit_head_md, files=pv_results, rescene=pv_rescene_row, load=pv_load,
+                         threshold=pv_threshold)
+        edit_outputs = [edit_view[k] for k in EDIT_VIEW]
+        edit_js = player_js("edit-player", at=1)
+        edit_state = [edit_session, edit_t, edit_play, edit_edits]
+        mark_saved_js = """() => {
+  const f = document.querySelector('#edit-player iframe'), w = f && f.contentWindow;
+  if (w && w.markSaved) w.markSaved();
+}"""
+        # The 產生 tab's 編輯 button and the 批次 tab's 開啟 hand a job over; what is edited and not saved yet is saved first.
+        edit_btn.click(edit_from_job, inputs=[job, *edit_state], outputs=[*edit_outputs, tabs],
+                       js=player_js("edit-player", at=2))
+        batch_open.click(open_batch_job, inputs=[batch_jobs, batch_pick, *edit_state], outputs=[*edit_outputs, tabs],
+                         js=player_js("edit-player", at=3))
+        gen_tab.select(gen_refresh, inputs=job, outputs=[output_file, summary, plot, scenes, player, merged_file])
         if not LOCAL_FILES:
-            pv_video.upload(preview_video_uploaded, inputs=pv_video, outputs=[pv_video, pv_script, pv_msg])
-        pv_btn.click(preview_files, inputs=[pv_video, pv_script, pv_ref, use_reference, pv_threshold, pv_axes],
-                     outputs=pv_outputs).then(
-            show_preview, inputs=pv_job, outputs=pv_results)
-        pv_whole.click(preview_files_whole, inputs=[pv_video, pv_script, pv_ref, use_reference, pv_threshold, pv_axes],
-                       outputs=pv_outputs).then(
-            show_preview, inputs=pv_job, outputs=pv_results)
-        pv_cancel.click(preview_cancel, outputs=pv_msg, queue=False)
-        # The threshold goes between the job and the player's values: the JS passes the extra inputs through.
-        pv_rescene_js = """(job, threshold, t, play, edits) => {{
-  const r = ({js})(job, t, play, edits);
-  return [r[0], threshold, r[1], r[2], r[3]];
-}}""".format(js=pv_js)
+            pv_video.upload(preview_video_uploaded, inputs=pv_video, outputs=[pv_video, pv_script, edit_msg])
+        # Loading replaces the source: the edits not saved yet are saved first.
+        pv_btn.click(edit_autosave, inputs=edit_state, outputs=[pv_out, pv_merged, edit_msg], js=edit_js).then(
+            edit_load, inputs=[pv_video, pv_script, pv_ref, use_reference, pv_threshold, pv_axes, pv_detect],
+            outputs=edit_outputs)
+        pv_cancel.click(preview_cancel, outputs=edit_msg, queue=False)
+        # The threshold goes between the session and the player's values: the JS passes the extra inputs through.
         for trigger in (pv_rescene.click, pv_threshold.release):
-            trigger(preview_rescene, inputs=[pv_job, pv_threshold, pv_t, pv_play, pv_edits], outputs=pv_outputs,
-                    js=pv_rescene_js)
-        pv_flip.click(preview_flip, inputs=[pv_job, pv_t, pv_play, pv_edits], outputs=pv_outputs, js=pv_js)
-        pv_save.click(preview_save, inputs=[pv_job, pv_t, pv_play, pv_edits], outputs=pv_outputs, js=pv_js)
-        pv_scenes.select(preview_flip_row, inputs=[pv_job, pv_t, pv_play, pv_edits], outputs=pv_outputs, js=pv_js)
+            trigger(edit_rescene, inputs=[edit_session, pv_threshold, edit_t, edit_play, edit_edits],
+                    outputs=edit_outputs, js=player_js("edit-player", at=2))
+        edit_save_btn.click(edit_save, inputs=edit_state, outputs=edit_outputs, js=edit_js).success(
+            None, js=mark_saved_js)
     return demo
 
 

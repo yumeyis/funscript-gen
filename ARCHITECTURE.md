@@ -26,7 +26,7 @@ flowchart LR
     subgraph ENTRY["入口"]
         direction TB
         CLI["CLI generate、batch"]:::cpu
-        WEB["Web UI（產生、批次）<br/>webui，或桌面模式 app"]:::cpu
+        WEB["Web UI（產生、批次、編輯）<br/>webui，或桌面模式 app"]:::cpu
         VAL["validate（驗證執行器）"]:::cpu
     end
     subgraph ANALYZE["分析階段 analyze_video（耗時）"]
@@ -67,9 +67,10 @@ flowchart LR
 ```
 
 - 哪些設定屬於分析、哪些屬於 render，由 `options.py` 選項表的 `stage` 決定；改了分析設定就要重新分析（`render` 會拒絕）。
-- Web UI 有兩種啟動方式：`webui`（可開放區網，影片一律上傳）與桌面模式 `app`（只限本機，「產生」「批次」「預覽」都不上傳，直接用檔案的路徑——拖放、原生選檔對話框或貼上；預覽可自動帶入同名的影片或 funscript，並可把腳本另存到影片旁邊；`app.py` 在 pywebview 視窗或瀏覽器中開啟同一個 Web UI）。Windows 免安裝版的 `FunscriptGen.exe` 是 `app`、`funscript-gen.exe` 是 CLI，兩者都用內附的 Python，檔案都寫在資料夾的 `data\`（`FUNSCRIPT_GEN_HOME`，`paths.py`）。
-- 使用者看得到的文字（Web UI、預覽播放器、分析備註、錯誤訊息）來自語言包（`lang/*.toml`，`i18n.py`）；語言是整個程式的設定，Web UI 切換後即時更新所有元件，對流程的各步驟沒有影響。
-- Web UI 對同一支影片只改輸出設定時，沿用記憶體中的分析（「批次」分頁的結果在「產生」分頁開啟後也是）；CLI 用 `generate --save-analysis` 存檔、`render` 重算；驗證執行器用 `--replay`。
+- Web UI 有兩種啟動方式：`webui`（可開放區網，影片一律上傳）與桌面模式 `app`（只限本機，「產生」「批次」「編輯」都不上傳，直接用檔案的路徑——拖放、原生選檔對話框或貼上；編輯可自動帶入同名的影片或 funscript，並可把腳本另存到影片旁邊；`app.py` 在 pywebview 視窗或瀏覽器中開啟同一個 Web UI）。Windows 免安裝版的 `FunscriptGen.exe` 是 `app`、`funscript-gen.exe` 是 CLI，兩者都用內附的 Python，檔案都寫在資料夾的 `data\`（`FUNSCRIPT_GEN_HOME`，`paths.py`）。
+- Web UI 的編輯流程：「產生」分頁只預覽（唯讀播放器）；按「編輯」（或「批次」的「在編輯分頁開啟」）把同一個 `Job` 包成 `EditSession` 交給「編輯」分頁，也可以在該分頁載入任意影片與腳本（`PreviewJob`）。播放器內的修改（動作點、軸、反轉鏡頭）先留在瀏覽器，按「儲存」才由 `EditSession.apply` / `write` 寫回；沒有手動編輯的 `Job` 有反轉時由 `refinalize` 重建，所以和 CLI 的 `--flip-scenes` 相同。存檔後 `Job.revision` 加一，回到「產生」分頁時重畫。
+- 使用者看得到的文字（Web UI、預覽與編輯播放器、分析備註、錯誤訊息）來自語言包（`lang/*.toml`，`i18n.py`）；語言是整個程式的設定，Web UI 切換後即時更新所有元件，對流程的各步驟沒有影響。
+- Web UI 對同一支影片只改輸出設定時，沿用記憶體中的分析（「批次」分頁的結果在「編輯」分頁開啟後也是）；CLI 用 `generate --save-analysis` 存檔、`render` 重算；驗證執行器用 `--replay`。
 
 ---
 
@@ -178,16 +179,16 @@ flowchart TB
         P1 --> P2 --> P3
     end
 
-    FIN["<b>整支輸出</b><br/>手動反轉（--flip-scenes、--invert、Web UI 的「反轉」）<br/>鏡頭切換處接不上節奏時複製一次前一個行程（--bridge，預設開）<br/>沒有人的鏡頭停在最高點 → 行程範圍截斷<br/>→ 限速（--max-speed 500）→ 停頓保持（--hold，預設關）"]:::cpu
+    FIN["<b>整支輸出</b><br/>手動反轉（--flip-scenes、--invert、Web UI「編輯」分頁的「反轉此鏡頭」）<br/>鏡頭切換處接不上節奏時複製一次前一個行程（--bridge，預設開）<br/>沒有人的鏡頭停在最高點 → 行程範圍截斷<br/>→ 限速（--max-speed 500）→ 停頓保持（--hold，預設關）"]:::cpu
 
     AXES["<b>其他軸</b>（--pitch／--surge／--twist／--roll，預設關）<br/>俯仰 R2、前後 L1：50 − 倍率 × 行程（--axes-follow same 時為同向）<br/>扭轉 R0：連續 ≥ 4 個不超過 --twist-shallow 的半行程，每個轉折點 50 ± --twist-amount（低點 +、高點 −），其他 50<br/>側傾 R1：陰莖的軸相對每個鏡頭初始軸（陰莖第一次出現時）轉了幾度：每 3 秒視窗取兩種來源之一的主軸方向，部位框的陰莖對陰部向量（比例 ≥ 0.8 才算）或陰莖框內光流的方向張量（一致性 ≥ 0.6 才算），每個鏡頭用量到時間較長的一種，初始軸是最前面 6 秒視窗的平均，轉動平滑 2.5 秒、5 度死區後 50 + 倍率 × 度數（最多 ±30）；量不到角度時撐 3 秒再回到 50，鏡頭一開始是 50、交界漸變<br/>沒有人的鏡頭為 50；其他軸只讀完成的腳本，所以手動編輯與反轉會帶過去<br/>寫成 &lt;名稱&gt;.pitch.funscript 等，或 --axes-merged 寫進同一個檔案；Web UI 同時提供兩種（合併檔放 merged/ 資料夾、檔名與主檔相同）"]:::cpuOpt
     OUT[/".funscript<br/>metadata 記錄版本、程式碼雜湊、AI 模型與全部設定"/]:::data
-    DBG[/"--debug：.debug.json、.debug.png<br/>Web UI：訊號圖、鏡頭表、預覽播放器"/]:::data
+    DBG[/"--debug：.debug.json、.debug.png<br/>Web UI：訊號圖、鏡頭表、預覽（產生分頁）與編輯播放器（編輯分頁）"/]:::data
 
     VA --> RG --> SIGBOX --> PICK --> DIRBOX --> POSBOX --> FIN --> OUT
     FIN -.-> AXES -.-> AXOUT[/".pitch.funscript、.surge.funscript、.twist.funscript、.roll.funscript<br/>（或同一個檔案的 axes）"/]:::data
     FIN --> DBG
-    DBG -.->|"Web UI 按「反轉」只重跑這一步"| FIN
+    DBG -.->|"Web UI「編輯」分頁存檔時有反轉就重跑這一步（沒有手動編輯時）"| FIN
 
     classDef ai fill:#f3e8ff,stroke:#7e22ce,color:#3b0764
     classDef aiOpt fill:#f3e8ff,stroke:#7e22ce,color:#3b0764,stroke-dasharray:5 4

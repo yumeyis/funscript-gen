@@ -161,14 +161,14 @@ def test_preview_of_local_paths(tmp_path, monkeypatch):
     video = _cuts_video(tmp_path / "v.mp4")
     script = tmp_path / "v.funscript"
     Funscript([Action(500, 20), Action(1000, 90)]).save(script)
-    _, job, _, _, _, _ = ui.preview_files(f'"{video}"', str(script), "", False, 30.0)
+    job = ui.edit_load(f'"{video}"', str(script), "", False, 30.0)[1].job
     assert job.video == video and job.name == "v"
     with pytest.raises(gr.Error, match="找不到 funscript"):
-        ui.preview_files(str(video), str(tmp_path / "gone.funscript"), "", False, 30.0)
+        ui.edit_load(str(video), str(tmp_path / "gone.funscript"), "", False, 30.0)
     with pytest.raises(gr.Error, match="找不到影片"):
-        ui.preview_files(str(tmp_path / "gone.mp4"), str(script), "", False, 30.0)
+        ui.edit_load(str(tmp_path / "gone.mp4"), str(script), "", False, 30.0)
     with pytest.raises(gr.Error, match="funscript"):
-        ui.preview_files(str(video), "", "", False, 30.0)  # no script chosen
+        ui.edit_load(str(video), "", "", False, 30.0)  # no script chosen
 
 
 def test_window_drops_reach_the_page(monkeypatch):
@@ -216,7 +216,7 @@ def test_local_video_script_goes_beside_it_and_follows_flips(tmp_path, monkeypat
     beside = tmp_path / "videos" / "clip.funscript"
     assert job.copy_to == beside and "同時存到影片旁邊" in summary
     assert beside.read_text() == job.out_path.read_text()
-    ui.flip_scene(job, job.result.plans[0].scene.index)
+    ui.flip_job_scene(job, job.result.plans[0].scene.index); ui.EditSession(job).write()
     assert beside.read_text() == job.out_path.read_text()
 
     Funscript([Action(0, 50)], metadata={"creator": "by hand"}).save(beside)
@@ -263,7 +263,7 @@ def test_batch_of_a_local_folder_writes_beside_each_video(tmp_path, monkeypatch)
     assert all(Path(f).is_relative_to(tmp_path / "out") for f in files)
     assert (folder / "a.funscript").exists() and (folder / "b.funscript").exists()
     out = ui.open_batch_job(jobs, "1. a.mp4")
-    assert out[8] is None and out[9] == str(folder / "a.mp4")  # into the path box, not the upload box
+    assert out[1].job is jobs["1. a.mp4"] and out[-1].selected == "edit"  # opened in the 編輯 tab
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="sends SIGINT")
@@ -455,30 +455,32 @@ def test_preview_of_a_multi_axis_script_with_local_paths(tmp_path, monkeypatch):
     video = _cuts_video(tmp_path / "v.mp4")
     main = _script(tmp_path / "v.funscript", [(500, 20), (1000, 90)])
     roll = _script(tmp_path / "v.roll.funscript", [(0, 5), (1000, 50)])
-    player, job, _, _, msg, _ = ui.preview_files(str(video), str(main), "", False, 30.0, str(roll))
+    view = ui.edit_load(str(video), str(main), "", False, 30.0, str(roll))
+    player, job, msg = view[0], view[1].job, view[4]
     assert list(job.axes) == ["R1"] and "R1" in msg and "多軸腳本" in msg
     assert '&quot;axes&quot;:[{&quot;id&quot;:&quot;R1&quot;' in player  # the strip is in the player's data
     assert job.name == "v" and [a.pos for a in job.script.actions] == [20, 90]  # editing and flips work on L0
     # the same through the script box alone (several files, as the web server's upload gives them)
     monkeypatch.setattr(ui, "LOCAL_FILES", False)
-    _, job, _, _, _, _ = ui.preview_files([str(video)], [str(roll), str(main)], None, False, 30.0)
+    job = ui.edit_load([str(video)], [str(roll), str(main)], None, False, 30.0)[1].job
     assert list(job.axes) == ["R1"] and job.name == "v"
     # a one-file multi-axis script shows its own axes
     merged = _script(tmp_path / "m.funscript", [(0, 1), (900, 9)], axes=[{"id": "L2", "actions": [{"at": 0, "pos": 4}]}])
-    _, job, _, _, _, _ = ui.preview_files([str(video)], str(merged), None, False, 30.0)
-    assert list(job.axes) == ["L2"]
+    session = ui.edit_load([str(video)], str(merged), None, False, 30.0)[1]
+    assert list(session.job.axes) == ["L2"]
     # the flip keeps the axes in the player
-    player, *_ = ui.preview_flip(job, 100.0, False, "")
+    session.flip(0)
+    player = session.player(100.0, False)
     assert '&quot;axes&quot;:[{&quot;id&quot;:&quot;L2&quot;' in player  # the axes of the script, not the whole catalog
     # axis files with no main file cannot be previewed; a single axis file is a script as it is
     _script(tmp_path / "v.sway.funscript", [(0, 1)])
     with pytest.raises(gr.Error, match="主軸"):
-        ui.preview_files([str(video)], [str(roll), str(tmp_path / "v.sway.funscript")], None, False, 30.0)
-    _, job, _, _, _, _ = ui.preview_files([str(video)], str(roll), None, False, 30.0)
+        ui.edit_load([str(video)], [str(roll), str(tmp_path / "v.sway.funscript")], None, False, 30.0)
+    job = ui.edit_load([str(video)], str(roll), None, False, 30.0)[1].job
     assert job.axes == {} and job.name == "v.roll"
     with pytest.raises(gr.Error, match="找不到 funscript"):
         monkeypatch.setattr(ui, "LOCAL_FILES", True)
-        ui.preview_files(str(video), str(main), "", False, 30.0, str(tmp_path / "gone.roll.funscript"))
+        ui.edit_load(str(video), str(main), "", False, 30.0, str(tmp_path / "gone.roll.funscript"))
 
 
 def test_the_exit_watchdog_dumps_the_threads_and_ends_a_program_that_hangs(tmp_path, monkeypatch):

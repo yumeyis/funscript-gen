@@ -49,8 +49,8 @@ name = ""
 # zh-TW: 節奏濾波 {tempo} Hz
 # en: rhythm filter {tempo} Hz
 "report.tempo_filter" = ""
-# zh-TW: 反轉（點擊切換）
-# en: Flip (click)
+# zh-TW: 反轉
+# en: Flipped
 "report.col.flip_click" = ""
 # zh-TW: #
 # en: #
@@ -660,14 +660,14 @@ name = ""
 # zh-TW: 跳到下一個待確認的鏡頭並播放：先是可能高低相反的，再來是方向沒有證據的（底色標示；已反轉的不列入）
 # en: Jump to the next scene to check and play it: first the scenes that may be upside down, then those with no evidence for their direction (shaded; scenes already flipped are left out)
 "preview.nextcheck_title" = ""
-# zh-TW: 下一個待確認（<k>N</k>）
-# en: Next to check (<k>N</k>)
+# zh-TW: 下一個待確認
+# en: Next to check
 "preview.nextcheck" = ""
-# zh-TW: 在時間軸上編輯動作點，勾選後下方會列出操作按鍵；按播放器下方的「儲存編輯」寫入輸出檔
-# en: Edit the actions on the timeline; the keys are listed below once it is on. Press “Save edits” under the player to write the output file
+# zh-TW: 在時間軸上編輯動作點：勾選後可以框選、拖曳、新增與刪除動作點（按鍵說明在側欄下方）。改完按「儲存」寫入輸出檔
+# en: Edit the actions on the timeline: select, drag, add and delete points (the keys are listed at the bottom of the side panel). Press “Save” when done to write the output file
 "preview.edit_title" = ""
-# zh-TW: 編輯（<k>E</k>）
-# en: Edit (<k>E</k>)
+# zh-TW: 編輯
+# en: Edit
 "preview.edit" = ""
 # zh-TW: 把目前鏡頭（編輯時選取了多個點則只改這些點）的每一下行程以各自的中點為準放大或縮小（會開啟編輯；Ctrl+Z 復原）
 # en: Enlarge or shrink every stroke of the current scene (only the selected points if several are selected) around its own midpoint (turns editing on; Ctrl+Z undoes)
@@ -678,18 +678,27 @@ name = ""
 # zh-TW: （<k>-</k><k>+</k>）
 # en: (<k>-</k><k>+</k>)
 "preview.scale_keys" = ""
-# zh-TW: 上下顛倒
-# en: Upside down
+# zh-TW: 上下顛倒（選取）
+# en: Upside down (selection)
 "preview.mirror" = ""
-# zh-TW: 把目前鏡頭（編輯時選取了多個點則只改這些點）的高低顛倒，以它自己的最低與最高為準（會開啟編輯；Ctrl+Z 復原）。長鏡頭只有一段方向相反時，先用滑鼠框選那一段
-# en: Turn the current scene (or only the selected actions, when several are selected while editing) upside down, within its own lowest and highest position (turns editing on; Ctrl+Z undoes). When only a stretch of a long scene runs the other way, drag a box over that stretch first
+# zh-TW: 把框選的動作點高低顛倒，以它們自己的最低與最高為準（會開啟編輯；Ctrl+Z 復原）。只有一段方向相反時，先用滑鼠在時間軸框選那一段；要翻整個鏡頭請用「反轉此鏡頭」
+# en: Turn the selected actions upside down within their own lowest and highest position (turns editing on; Ctrl+Z undoes). When only a stretch runs the other way, drag a box over it on the timeline first; to flip a whole scene use “Flip this scene”
 "preview.mirror_title" = ""
 # zh-TW: （<k>M</k>）
 # en: (<k>M</k>)
 "preview.mirror_keys" = ""
-# zh-TW: 只有一段相反：框選那一段後按「上下顛倒」或 <k>M</k>
-# en: Only one stretch is upside down: drag a box over it, then press “Upside down” or <k>M</k>
+# zh-TW: 只有一段相反：框選那一段後按「上下顛倒」或 <k>M</k>（整個鏡頭相反用「反轉此鏡頭」）
+# en: Only one stretch is upside down: drag a box over it, then press “Upside down” or <k>M</k> (for a whole scene use “Flip this scene”)
 "preview.help.mirror" = ""
+# zh-TW: 反轉整個鏡頭：<k>V</k> 或「反轉此鏡頭」（鏡頭清單的 ⇅ 也可以），再按一次還原
+# en: Flip a whole scene: <k>V</k> or “Flip this scene” (also ⇅ in the scene list); again to restore it
+"preview.help.flip" = ""
+# zh-TW: 鏡頭：<k>PageUp</k><k>PageDown</k> 上/下一個鏡頭，<k>N</k> 下一個待確認，<k>V</k> 反轉此鏡頭
+# en: Scenes: <k>PageUp</k><k>PageDown</k> previous/next scene, <k>N</k> next to check, <k>V</k> flip this scene
+"preview.help.scenes" = ""
+# zh-TW: 詳細
+# en: Details
+"preview.more" = ""
 # zh-TW: 把目前鏡頭（編輯時選取了多個點則只改這些點）每個波峰（頂點）或波谷（底點）的動作點設成指定的位置，中間的點依比例跟著移動（會開啟編輯；Ctrl+Z 復原）
 # en: Set the actions at every peak (top) or valley (bottom) of the current scene (only the selected points if several are selected) to the given position; the points between move in proportion (turns editing on; Ctrl+Z undoes)
 "preview.peaks_title" = ""
@@ -735,9 +744,6 @@ name = ""
 # zh-TW: <k>空白</k> 播放/暫停　<k>←</k><k>→</k> 上/下一個動作點　<k>Shift</k>+<k>←</k><k>→</k> ±5 秒　<k>,</k><k>.</k> 逐幀　右鍵拖曳時間軸 捲動
 # en: <k>Space</k> play/pause  <k>←</k><k>→</k> previous/next action  <k>Shift</k>+<k>←</k><k>→</k> ±5 s  <k>,</k><k>.</k> frame by frame  right-drag the timeline to scroll
 "preview.keys" = ""
-# zh-TW: 編輯
-# en: Editing
-"preview.help.edit" = ""
 # zh-TW: 選取：點動作點，或 <k>←</k><k>→</k> 跳到上/下一個點；在空白處拖曳框選多個點，<k>Shift</k>+點選或框選加選
 # en: Select: click an action, or <k>←</k><k>→</k> to go to the previous/next one; drag on empty space to select several, <k>Shift</k>+click or drag to add to the selection
 "preview.help.select" = ""
@@ -762,11 +768,11 @@ name = ""
 # zh-TW: 幅度與頂點／底點改目前鏡頭；選取了多個點時只改選取的點
 # en: Size and top/bottom change the current scene; with several points selected, only those change
 "preview.help.scope" = ""
-# zh-TW: 復原：<k>Ctrl</k>+<k>Z</k>　取消選取：<k>Esc</k>　結束編輯：<k>E</k>
-# en: Undo: <k>Ctrl</k>+<k>Z</k>  Deselect: <k>Esc</k>  Finish editing: <k>E</k>
+# zh-TW: 上一步：<k>Ctrl</k>+<k>Z</k>　下一步：<k>Ctrl</k>+<k>Y</k> 或 <k>Ctrl</k>+<k>Shift</k>+<k>Z</k>　取消選取：<k>Esc</k>　結束編輯：<k>E</k>
+# en: Undo: <k>Ctrl</k>+<k>Z</k>  Redo: <k>Ctrl</k>+<k>Y</k> or <k>Ctrl</k>+<k>Shift</k>+<k>Z</k>  Deselect: <k>Esc</k>  Finish editing: <k>E</k>
 "preview.help.undo" = ""
-# zh-TW: 改完按播放器下方的「儲存編輯」
-# en: When done, press “Save edits” under the player
+# zh-TW: 改完按「儲存」或 <k>Ctrl</k>+<k>S</k>：動作點、軸與反轉的鏡頭都要儲存才會寫入輸出檔
+# en: When done, press “Save” or <k>Ctrl</k>+<k>S</k>: points, axes and flipped scenes are only written to the output file when saved
 "preview.help.save" = ""
 # zh-TW: 已選 {n} 個點
 # en: {n} points selected
@@ -813,9 +819,69 @@ name = ""
 # zh-TW: 　待確認：可能高低相反
 # en:   To check: possibly upside down
 "preview.js.check" = ""
-# zh-TW: 　未儲存的修改
-# en:   Unsaved changes
+# zh-TW: ● {n} 處未儲存
+# en: ● {n} unsaved
 "preview.js.unsaved" = ""
+# zh-TW: ? 方向無依據
+# en: ? no evidence for direction
+"preview.js.unsure_short" = ""
+# zh-TW: ⚠ 可能相反
+# en: ⚠ maybe upside down
+"preview.js.check_short" = ""
+# zh-TW: 已反轉
+# en: flipped
+"preview.js.flipped_short" = ""
+# zh-TW: 共 {n} 個
+# en: {n} in all
+"preview.js.scene_count" = ""
+# zh-TW: 反轉這個鏡頭
+# en: Flip this scene
+"preview.js.flip_row" = ""
+# zh-TW: 先框選要顛倒的範圍，或用「反轉此鏡頭」（V）
+# en: Select the points to turn over first, or use “Flip this scene” (V)
+"preview.js.mirror_select" = ""
+# zh-TW: 已還原鏡頭 {i}（按「儲存」寫入）
+# en: Scene {i} restored (press “Save” to write it)
+"preview.js.flip_undone" = ""
+# zh-TW: 已反轉鏡頭 {i}（按「儲存」寫入）
+# en: Scene {i} flipped (press “Save” to write it)
+"preview.js.flip_done" = ""
+# zh-TW: 這個鏡頭沒有動作點可以反轉
+# en: This scene has no actions to flip
+"preview.js.flip_empty" = ""
+# zh-TW: 無法儲存：找不到頁面的儲存按鈕
+# en: Cannot save: the page's save button was not found
+"preview.js.save_failed" = ""
+# zh-TW: 按鍵說明
+# en: Keys
+"preview.keys_title" = ""
+# zh-TW: 鏡頭清單
+# en: Scenes
+"preview.scenes" = ""
+# zh-TW: 把修改（動作點、軸、反轉的鏡頭）寫入輸出檔
+# en: Write the changes (points, axes, flipped scenes) to the output file
+"preview.save_title" = ""
+# zh-TW: 儲存（<k>Ctrl</k>+<k>S</k>）
+# en: Save (<k>Ctrl</k>+<k>S</k>)
+"preview.save" = ""
+# zh-TW: 重做剛復原的修改（Ctrl+Y）
+# en: Do the change that was taken back again (Ctrl+Y)
+"preview.redo_title" = ""
+# zh-TW: 下一步
+# en: Redo
+"preview.redo" = ""
+# zh-TW: 復原上一個修改（Ctrl+Z）
+# en: Take back the last change (Ctrl+Z)
+"preview.undo_title" = ""
+# zh-TW: 上一步
+# en: Undo
+"preview.undo" = ""
+# zh-TW: 把這個鏡頭的動作整個上下反轉（在固定的範圍內，所以再按一次會完全還原）。快速鍵 V。按「儲存」才寫入輸出檔；可以用「上一步」復原
+# en: Flip the whole scene's motion upside down (within a fixed range, so doing it again restores it exactly). Key: V. It is written to the output file when you press “Save”; “Undo” takes it back
+"preview.flipscene_title" = ""
+# zh-TW: ⇅ 反轉此鏡頭
+# en: ⇅ Flip this scene
+"preview.flipscene" = ""
 
 # --- web ---
 # zh-TW: 自動判斷（依模型名稱）
@@ -863,45 +929,15 @@ name = ""
 # zh-TW: funscript ({types})
 # en: funscript ({types})
 "web.file_types.script" = ""
-# zh-TW: #
-# en: #
-"web.pcol.num" = ""
-# zh-TW: 開始 (秒)
-# en: Start (s)
-"web.pcol.start_s" = ""
-# zh-TW: 結束 (秒)
-# en: End (s)
-"web.pcol.end_s" = ""
-# zh-TW: 長度 (秒)
-# en: Length (s)
-"web.pcol.length_s" = ""
 # zh-TW: 切換強度
 # en: Cut strength
 "web.pcol.cut_strength" = ""
 # zh-TW: 動作點
 # en: Actions
 "web.pcol.actions" = ""
-# zh-TW: 反轉（點擊切換）
-# en: Flip (click)
-"web.pcol.flip_click" = ""
 # zh-TW: 備註
 # en: Note
 "web.pcol.note" = ""
-# zh-TW: 已反轉鏡頭 {k}（{start}–{end} 秒）；目前反轉的鏡頭：{flips}
-# en: Scene {k} flipped ({start}–{end} s); scenes flipped now: {flips}
-"web.flipped_scene" = ""
-# zh-TW: 已還原鏡頭 {k}（{start}–{end} 秒）；目前反轉的鏡頭：{flips}
-# en: Scene {k} restored ({start}–{end} s); scenes flipped now: {flips}
-"web.unflipped_scene" = ""
-# zh-TW: 無
-# en: none
-"web.none" = ""
-# zh-TW: 已反轉鏡頭 {k}（{start}–{end} 秒），輸出檔已更新
-# en: Scene {k} flipped ({start}–{end} s); the output file is updated
-"web.flipped_scene_job" = ""
-# zh-TW: 已還原鏡頭 {k}（{start}–{end} 秒），輸出檔已更新
-# en: Scene {k} restored ({start}–{end} s); the output file is updated
-"web.unflipped_scene_job" = ""
 # zh-TW: #
 # en: #
 "web.batch.col_num" = ""
@@ -974,38 +1010,29 @@ name = ""
 # zh-TW: 請上傳要預覽的 funscript
 # en: Please upload the funscript to preview
 "web.err.need_script" = ""
-# zh-TW: 載入預覽後即可調整鏡頭切換靈敏度
-# en: Adjust the scene cut sensitivity after loading a preview
+# zh-TW: 載入檔案後即可調整鏡頭切換靈敏度
+# en: Adjust the scene cut sensitivity after loading files
 "web.pv.load_first_hint" = ""
-# zh-TW: 不切分鏡頭預覽
-# en: Preview without scene cuts
-"web.pv.load_whole" = ""
 # zh-TW: 取消載入
 # en: Cancel loading
 "web.pv.cancel_load" = ""
 # zh-TW: 已要求取消載入（{time}）。
 # en: Cancel requested ({time}).
 "web.pv.cancel_requested" = ""
-# zh-TW: 已取消載入預覽。
-# en: Preview loading cancelled.
+# zh-TW: 已取消載入。
+# en: Loading cancelled.
 "web.pv.cancelled" = ""
-# zh-TW: 未切分鏡頭的預覽沒有鏡頭可重新切分；請用「載入預覽」。
-# en: A preview without scene cuts has no scenes to re-split; use Load preview.
+# zh-TW: 未偵測鏡頭切換的載入沒有鏡頭可重新切分；請勾選「偵測鏡頭切換」後重新載入。
+# en: Files loaded without scene cut detection have no scenes to split again; tick “Detect scene cuts” and load again.
 "web.pv.no_scenes_hint" = ""
 # zh-TW: 已先儲存未儲存的編輯。
 # en: Unsaved edits were saved first.
 "web.pv.saved_first" = ""
-# zh-TW: 請先載入預覽
-# en: Please load a preview first
-"web.err.load_preview_first" = ""
 # zh-TW: 沒有未儲存的編輯
 # en: No unsaved edits
 "web.msg.no_edits" = ""
-# zh-TW: 讀不到播放位置，請先點一下播放器
-# en: Cannot read the playback position; click the player once first
-"web.err.no_position" = ""
-# zh-TW: 已在預覽中手動編輯動作點（輸出檔的 metadata 標記 `hand_edited`；CLI 無法重現這些修改）
-# en: Actions were edited by hand in the preview (the output file's metadata is marked `hand_edited`; the CLI cannot reproduce these changes)
+# zh-TW: 已在編輯分頁手動編輯動作點（輸出檔的 metadata 標記 `hand_edited`；CLI 無法重現這些修改）
+# en: Actions were edited by hand in the Edit tab (the output file's metadata is marked `hand_edited`; the CLI cannot reproduce these changes)
 "web.run.hand_edited" = ""
 # zh-TW: 請先產生 funscript
 # en: Please generate a funscript first
@@ -1100,15 +1127,6 @@ name = ""
 # zh-TW: 一次只能預覽一部影片，使用「{video}」
 # en: Only one video can be previewed at a time; using “{video}”
 "web.pv.picked_one" = ""
-# zh-TW: 已儲存編輯（{n} 個動作點）
-# en: Edits saved ({n} actions)
-"web.pv.saved_edits" = ""
-# zh-TW: 已儲存編輯（{n} 個動作點），輸出檔已更新
-# en: Edits saved ({n} actions); the output file is updated
-"web.saved_edits_job" = ""
-# zh-TW: 已開啟批次結果：{name}
-# en: Opened the batch result: {name}
-"web.batch.opened" = ""
 # zh-TW: 找不到影片：{video}
 # en: Video not found: {video}
 "web.err.video_not_found" = ""
@@ -1325,21 +1343,9 @@ name = ""
 # zh-TW: 選擇影片並按「產生 funscript」，預覽、下載檔案與分析結果會顯示在這裡。
 # en: Choose a video and press “Generate funscript”; the preview, the files to download and the analysis appear here.
 "web.gen.empty" = ""
-# zh-TW: 操作說明
-# en: How to use
-"web.help" = ""
 # zh-TW: 從影片自動產生 funscript 腳本
 # en: Generate funscripts from video automatically
 "web.header.tagline" = ""
-# zh-TW: 反轉
-# en: Flip
-"web.flip" = ""
-# zh-TW: 儲存編輯
-# en: Save edits
-"web.save_edits" = ""
-# zh-TW: 「反轉」把目前播放位置所在鏡頭的動作上下反轉，再按一次還原；輸出檔會立即更新。勾選播放器的「編輯」可以直接修改動作點、放大或縮小鏡頭的幅度，或把鏡頭的頂點、底點設成指定位置（播放器下方會列出按鍵），改完按「儲存編輯」。
-# en: “Flip” flips the motion of the scene at the current playback position upside down; press again to restore it, and the output file is updated at once. Tick “Edit” in the player to change actions directly, enlarge or shrink a scene's strokes, or set a scene's tops and bottoms to given positions (the keys are listed under the player); press “Save edits” when done.
-"web.gen.flip_help" = ""
 # zh-TW: 輸出 funscript
 # en: Output funscript
 "web.output_funscript" = ""
@@ -1349,8 +1355,8 @@ name = ""
 # zh-TW: 訊號與輸出
 # en: Signal and output
 "web.gen.plot" = ""
-# zh-TW: 鏡頭分析結果（點「反轉」欄可把該鏡頭的動作上下反轉，再點一次還原；輸出檔會立即更新）
-# en: Scene analysis (click the “Flip” column to flip a scene's motion upside down, click again to restore it; the output file is updated at once)
+# zh-TW: 鏡頭分析結果（要反轉鏡頭或編輯動作點，按上方的「編輯」）
+# en: Scene analysis (to flip scenes or edit actions, press “Edit” above)
 "web.gen.scenes" = ""
 # zh-TW: 批次
 # en: Batch
@@ -1382,18 +1388,45 @@ name = ""
 # zh-TW: 已完成的影片
 # en: Finished videos
 "web.batch.done_videos" = ""
-# zh-TW: 在「產生」分頁開啟後可以預覽、反轉鏡頭、編輯動作點，輸出檔會一併更新。
-# en: After opening it in the Generate tab you can preview it, flip scenes and edit actions; the output file is updated too.
+# zh-TW: 在「編輯」分頁開啟後可以預覽、反轉鏡頭、編輯動作點，輸出檔會一併更新。
+# en: After opening it in the Edit tab you can preview it, flip scenes and edit actions; the output file is updated too.
 "web.batch.done_info" = ""
-# zh-TW: 在產生分頁開啟
-# en: Open in the Generate tab
+# zh-TW: 在編輯分頁開啟
+# en: Open in the Edit tab
 "web.batch.open" = ""
-# zh-TW: 預覽
-# en: Preview
-"web.tab.preview" = ""
-# zh-TW: 載入任意影片與 funscript，邊看影片邊檢查腳本的動作。
-# en: Load any video and funscript, and check the script's motion while watching the video.
-"web.pv.intro" = ""
+# zh-TW: 編輯
+# en: Edit
+"web.tab.edit" = ""
+# zh-TW: 請先載入影片與 funscript，或從「產生」分頁按「編輯」
+# en: Load a video and a funscript first, or press “Edit” in the Generate tab
+"web.err.load_edit_first" = ""
+# zh-TW: 已開啟「{name}」
+# en: Opened “{name}”
+"web.edit.opened" = ""
+# zh-TW: 已自動儲存 {n} 處修改
+# en: Saved {n} change(s) automatically
+"web.edit.autosaved" = ""
+# zh-TW: 已儲存 {n} 處修改
+# en: Saved {n} change(s)
+"web.edit.saved" = ""
+# zh-TW: 載入檔案
+# en: Load files
+"web.edit.load_files" = ""
+# zh-TW: 檔案
+# en: Files
+"web.edit.from_files" = ""
+# zh-TW: 產生
+# en: Generate
+"web.edit.from_gen" = ""
+# zh-TW: **{video}** · {script} · 來源：{source}
+# en: **{video}** · {script} · Source: {source}
+"web.edit.source" = ""
+# zh-TW: 尚未載入。從「產生」分頁按「編輯」，或在下面載入影片與 funscript。
+# en: Nothing loaded yet. Press “Edit” in the Generate tab, or load a video and a funscript below.
+"web.edit.empty" = ""
+# zh-TW: 編輯
+# en: Edit
+"web.gen.edit_btn" = ""
 # zh-TW: 影片（可同時選取影片與 funscript）
 # en: Video (a video and its funscript can be picked together)
 "web.pv.video" = ""
@@ -1427,21 +1460,21 @@ name = ""
 # zh-TW: 參考腳本（選填，以灰線疊加）
 # en: Reference script (optional, overlaid as a grey line)
 "web.pv.reference" = ""
-# zh-TW: 載入預覽
-# en: Load preview
+# zh-TW: 載入
+# en: Load
 "web.pv.load" = ""
+# zh-TW: 偵測鏡頭切換
+# en: Detect scene cuts
+"web.pv.detect" = ""
+# zh-TW: 切換靈敏度（越小越容易切開）
+# en: Cut sensitivity (lower cuts more)
+"web.edit.sensitivity" = ""
 # zh-TW: 重新切分鏡頭
 # en: Split scenes again
 "web.pv.rescene" = ""
-# zh-TW: 載入時會自動切分鏡頭，結果列在下方的鏡頭表；切得太碎或漏切時調整靈敏度（越小越容易切開），放開滑桿或按「重新切分鏡頭」立即重算，不必重新載入。「反轉」把目前播放位置所在鏡頭的動作上下反轉（在腳本自己的最低到最高位置之間），再按一次還原。勾選播放器的「編輯」可以直接修改動作點、放大或縮小鏡頭的幅度，或把鏡頭的頂點、底點設成指定位置（播放器下方會列出按鍵），改完按「儲存編輯」。
-# en: Scenes are split automatically when loading and listed in the table below; if they are cut too finely or missed, adjust the sensitivity (lower cuts more easily), and release the slider or press “Split scenes again” to recompute at once, with no reload. “Flip” flips the motion of the scene at the current playback position upside down (between the script's own lowest and highest positions); press again to restore it. Tick “Edit” in the player to change actions directly, enlarge or shrink a scene's strokes, or set a scene's tops and bottoms to given positions (the keys are listed under the player); press “Save edits” when done.
-"web.pv.help" = ""
 # zh-TW: 修改後的 funscript
 # en: Modified funscript
 "web.pv.out" = ""
-# zh-TW: 鏡頭（點「反轉」欄可把該鏡頭的動作上下反轉，再點一次還原；切換強度越大表示切換越明顯）
-# en: Scenes (click the “Flip” column to flip a scene's motion upside down, click again to restore it; the higher the cut strength, the clearer the cut)
-"web.pv.scenes" = ""
 # zh-TW: 輸出
 # en: Output
 "web.tab.output" = ""
@@ -1766,8 +1799,8 @@ name = ""
 # zh-TW: 另有 {n} 個其他軸的檔案
 # en: and {n} file(s) of the other axes
 "web.pv.picked_axes" = ""
-# zh-TW: 多軸腳本：主軸 L0 加上 {n} 個軸（{axes}）；播放器可以切換要編輯的軸（數字鍵或點軸列的名稱），反轉只作用於 L0。
-# en:  Multi-axis script: the main axis L0 plus {n} axes ({axes}); the player can switch the axis to edit (number keys or click a strip's name); flipping works on L0 only.
+# zh-TW: 多軸腳本：主軸 L0 加上 {n} 個軸（{axes}）；播放器可以切換要編輯的軸（數字鍵或點軸列的名稱），「反轉此鏡頭」只作用於 L0。
+# en:  Multi-axis script: the main axis L0 plus {n} axes ({axes}); the player can switch the axis to edit (number keys or click a strip's name); “Flip this scene” works on L0 only.
 "web.pv.axes_loaded" = ""
 # zh-TW: 找不到主軸的 funscript：檔名不帶軸後綴的那個（例如 video.funscript）
 # en: No main funscript found: the one whose name has no axis suffix (e.g. video.funscript)
@@ -1918,8 +1951,8 @@ name = ""
 # zh-TW: 跟隨主軸（<k>F</k>）
 # en: Follow stroke (<k>F</k>)
 "preview.follow" = ""
-# zh-TW: 把這個軸在目前鏡頭（編輯時選取了多個點則是選取的範圍）的動作點換成跟隨主軸的樣子：每個主軸動作點對應一個點，位置 = 50 − 倍率 × 主軸位置（方向相同時 50 + 倍率 × (主軸位置 − 50)），倍率與方向用「產生」的設定（預覽分頁用預設值）；扭轉軸也是這個做法，不做扭轉的爆發式型態。之後可以用 +/− 調幅度、M 換方向（會開啟編輯；Ctrl+Z 復原）
-# en: Replace this axis's actions in the scene playing (the selected span when two or more actions are selected while editing) with ones that follow the stroke: one per stroke action, position = 50 − gain × the stroke's position (50 + gain × (the stroke's position − 50) for the same direction); the gain and direction are the Generate tab's settings (the defaults in the Preview tab). The twist axis uses the same shape, not twist's bursts. Then adjust with +/− and M (turns editing on; Ctrl+Z undoes)
+# zh-TW: 把這個軸在目前鏡頭（編輯時選取了多個點則是選取的範圍）的動作點換成跟隨主軸的樣子：每個主軸動作點對應一個點，位置 = 50 − 倍率 × 主軸位置（方向相同時 50 + 倍率 × (主軸位置 − 50)），倍率與方向用「產生」的設定（編輯分頁載入的檔案用預設值）；扭轉軸也是這個做法，不做扭轉的爆發式型態。之後可以用 +/− 調幅度、M 換方向（會開啟編輯；Ctrl+Z 復原）
+# en: Replace this axis's actions in the scene playing (the selected span when two or more actions are selected while editing) with ones that follow the stroke: one per stroke action, position = 50 − gain × the stroke's position (50 + gain × (the stroke's position − 50) for the same direction); the gain and direction are the Generate tab's settings (the defaults for files loaded in the Edit tab). The twist axis uses the same shape, not twist's bursts. Then adjust with +/− and M (turns editing on; Ctrl+Z undoes)
 "preview.follow_title" = ""
 # zh-TW: 歸中（<k>C</k>）
 # en: Neutral (<k>C</k>)
@@ -1936,8 +1969,8 @@ name = ""
 # zh-TW: 恢復自動
 # en: Restore auto
 "preview.relink" = ""
-# zh-TW: 這個軸是手動改過的：恢復成由主軸自動推算，按「儲存編輯」後更新（會開啟編輯；Ctrl+Z 復原）
-# en: This axis was edited by hand: derive it from the stroke again; it changes when you press “Save edits” (turns editing on; Ctrl+Z undoes)
+# zh-TW: 這個軸是手動改過的：恢復成由主軸自動推算，按「儲存」後更新（會開啟編輯；Ctrl+Z 復原）
+# en: This axis was edited by hand: derive it from the stroke again; it changes when you press “Save” (turns editing on; Ctrl+Z undoes)
 "preview.relink_title" = ""
 # zh-TW: 切換軸：<k>1</k>–<k>9</k>（第幾個軸）或點軸列的名稱；上面的編輯工具都作用於目前的軸
 # en: Switch axis: <k>1</k>–<k>9</k> (the nth axis) or click a strip's name; the editing tools above work on the current axis

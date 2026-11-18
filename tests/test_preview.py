@@ -32,10 +32,11 @@ def test_player_embeds_actions_reference_and_scenes():
 def test_player_lists_the_editing_keys_and_speed_controls():
     doc = player_html("/media/abc", Funscript([Action(0, 0)]))
     help_box = re.search(r'<div id="help">(.*?)</div>', doc, re.S).group(1)
-    for words in ("新增", "Insert", "刪除", "Delete", "復原", "幅度", "頂點", "儲存編輯"):
+    for words in ("新增", "Insert", "刪除", "Delete", "上一步", "下一步", "Ctrl</span>+<span class=\"key\">Y", "幅度", "頂點",
+                  "儲存", "反轉整個鏡頭", "V</span>"):
         assert words in help_box
     for ident in ("prevscene", "nextscene", "scaleup", "scaledown", "topval", "settop", "botval", "setbot", "slower",
-                  "faster", "irate"):
+                  "faster", "irate", "undo", "redo", "save", "flipscene", "mirror", "scenelist", "cardscene", "cardedit"):
         assert f'id="{ident}"' in doc
 
 
@@ -178,7 +179,7 @@ def test_player_escapes_untrusted_values():
     assert "<script>alert(1)" not in doc
     framed = iframe(doc)
     assert framed.startswith('<iframe srcdoc="') and "<script>" not in framed  # whole document is attribute-escaped
-    assert html.unescape(framed[len('<iframe srcdoc="'):framed.index('" style=')]) == doc
+    assert html.unescape(framed[len('<iframe srcdoc="'):framed.index('" style=')]).startswith(doc)  # and a build number
 
 
 def test_media_route_serves_registered_files_with_range(tmp_path):
@@ -240,20 +241,126 @@ def test_upside_down_mirrors_the_selected_actions_within_their_own_range():
     fn = re.search(r"function mirrorScene\(.*?\n}\n", doc, re.S).group(0)
     script = f"""
     let acts = [{{at: 0, pos: 10}}, {{at: 1, pos: 90}}, {{at: 2, pos: 30}}, {{at: 3, pos: 70}}, {{at: 4, pos: 5}}];
-    let idx = [1, 2, 3], edits = 0, editing = false, snaps = 0;
-    const target = () => ({{idx}}), setEditing = on => {{ editing = on; }}, snapshot = () => {{ snaps++; }},
-          edited = () => {{ edits++; }};
+    let selected = new Set(), edits = 0, editing = false, snaps = 0, notices = [];
+    const selectedIdx = () => acts.map((a, k) => selected.has(a) ? k : -1).filter(k => k >= 0);
+    const setEditing = on => {{ editing = on; }}, snapshot = () => {{ snaps++; }}, edited = () => {{ edits++; }};
+    const T = key => key, notice = text => {{ notices.push(text); }};
     {fn}
-    mirrorScene();
+    mirrorScene();  // nothing selected: not the scene, a hint
+    selected = new Set([acts[1], acts[2], acts[3]]); mirrorScene();
     const first = acts.map(a => a.pos);
-    idx = [0]; mirrorScene();  // one action: nothing to turn
-    idx = [2, 4]; acts[2].pos = 40; acts[4].pos = 40; mirrorScene();  // all equal: nothing to turn
-    console.log(JSON.stringify([first, acts.map(a => a.pos), edits, snaps, editing]));
+    selected = new Set([acts[0]]); mirrorScene();  // one action: nothing to turn
+    selected = new Set([acts[2], acts[4]]); acts[2].pos = 40; acts[4].pos = 40; mirrorScene();  // all equal: nothing to turn
+    console.log(JSON.stringify([first, acts.map(a => a.pos), edits, snaps, editing, notices.length]));
     """
     out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
     # 90, 30, 70 lie within 30..90: mirrored around 60 they become 30, 90, 50; the ends outside stay
     assert out[0] == [10, 30, 90, 50, 5]
     assert out[1] == [10, 30, 40, 50, 40] and out[2] == 1 and out[3] == 1 and out[4] is True
+    assert out[5] == 2  # no selection and one point: the hint to select, or to flip the scene
+
+
+def test_the_reading_player_has_none_of_the_editing_controls():
+    fs = Funscript([Action(0, 0), Action(1000, 100)])
+    doc = player_html("/media/abc", fs, scene_list=[(0.0, 0, False), (1000.0, 1, False)], checks=[1], editable=False)
+    assert _data(doc)["editable"] is False and '<body class="view">' in doc and '<aside id="side">' not in doc
+    for ident in ("editon", "undo", "redo", "save", "flipscene", "mirror", "scaleup", "scaledown", "topval", "settop",
+                  "botval", "setbot", "follow", "neutral", "fillmain", "relink", "scenelist", "help", "iscale"):
+        assert f'id="{ident}"' not in doc
+    for ident in ("prevscene", "nextscene", "nextcheck", "slower", "faster", "irate", "iscene", "timeline", "overview", "roion"):
+        assert f'id="{ident}"' in doc  # playing, jumping between scenes, speed, the overlay stay
+    assert "儲存" not in re.sub(r"<script>.*</script>", "", doc, flags=re.S)  # no save button or help text for it
+    assert "const EDITABLE = DATA.editable" in doc and "if (EDITABLE && (e.key === \"v\"" in doc
+
+
+def test_the_editing_player_has_the_side_panel_redo_the_flip_key_and_the_flips_in_what_it_sends():
+    fs = Funscript([Action(0, 0), Action(1000, 100)])
+    doc = player_html("/media/abc", fs, scene_list=[(0.0, 0, False), (1000.0, 1, True)], editable=True,
+                      scene_info={1: {"模式": "flow", "備註": "x @@evil@@ __DATA__"}}, flip_range=(20, 90), can_rescene=True)
+    data = _data(doc)
+    assert data["editable"] is True and (data["flip_lo"], data["flip_hi"]) == (20, 90) and data["can_rescene"] is True
+    assert data["scene_info"]["1"]["模式"] == "flow" and "@@" not in doc and data["scene_info"]["1"]["備註"] == "x @ @evil@ @ _ _DATA_ _"
+    assert '<body class="edit">' in doc and '<aside id="side">' in doc
+    assert 'e.key === "v"' in doc and "redoStep" in doc and "Ctrl" in doc
+    assert "flips, main_hand: handMain" in doc and "window.markSaved" in doc
+    assert "#edit-save-button" in doc and "rescenebox" not in doc  # the page's hidden button the player presses; splitting is in the source row
+    assert re.search(r'height: 100vh', doc) and "grid-template-columns: minmax(0, 1fr) 330px" in doc  # fits the window
+    default = _data(player_html("/media/abc", fs))
+    assert default["editable"] is True and default["flip_lo"] == 0 and default["flip_hi"] == 100 and default["scene_info"] == {}
+
+
+def _node_history_script(body: str) -> list:
+    """Run `body` in node with the player's own undo, redo and flip functions over the main axis of a script of two
+    scenes (0..1000 and from 1000 on), the range 20..90 and a scene (2000 on) without actions."""
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    fns = ("sceneAt", "stateOf", "restoreState", "stepHistory", "flipScene")
+    src = "".join(re.search(rf"function {f}\(.*?\n}}\n", doc, re.S).group(0) for f in fns)
+    src += "".join(re.search(rf"function {f}\(.*?\n", doc).group(0) for f in ("pushUndo", "snapshot"))  # one line each
+    src += re.search(r"const undoStep = .*?\n", doc).group(0) + re.search(r"const isFlipped = .*?\n", doc).group(0)
+    script = f"""
+    const EDITABLE = true, MAIN = "L0", DATA = {{flip_lo: 20, flip_hi: 90, catalog: []}};
+    const T = (key, p) => key, notices = [], notice = text => {{ notices.push(text); }};
+    let L0 = [[100, 20], [500, 90], [1100, 30], [1500, 80]].map(([at, pos]) => ({{at, pos}}));
+    const sceneList = [{{at: 0, i: 0}}, {{at: 1000, i: 1}}, {{at: 2000, i: 2}}];
+    sceneList[2].i = 2;
+    const axisInfo = [{{id: MAIN, actions: L0}}];
+    let acts = L0, curId = MAIN, flipSet = new Set(), handMain = false, steps = 0, selected = new Set();
+    const undo = [], redo = [], relinked = new Set(), video = {{currentTime: 1.2}};
+    const edited = (axis = curId, hand = true) => {{ steps++; if (axis === MAIN && hand) handMain = true; }};
+    const switchAxis = () => {{}}, showUnsaved = () => {{}}, showScenes = () => {{}}, syncAxisUI = () => {{}}, setEditing = () => {{}};
+    const removeAxis = () => {{}}, duration = () => 3000;
+    const pos = () => JSON.stringify(L0.map(a => a.pos)), st = () => [[...flipSet], steps, handMain, undo.length, redo.length];
+    {src}
+    {body}
+    """
+    return json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_flip_mirrors_the_scene_in_the_player_and_undo_and_redo_take_it_back_with_the_flips():
+    out = _node_history_script("""
+    const r = [pos()];
+    flipScene();  // the scene at 1.2 s: 1000 on (to the next scene at 2000)
+    r.push(pos(), st());
+    snapshot(); L0[0].pos = 55; edited();  // a hand edit
+    r.push(pos(), st());
+    undoStep(); r.push(pos(), st());  // the edit: the flip stays
+    undoStep(); r.push(pos(), st());  // the flip: its mark goes with it
+    redoStep(); redoStep(); r.push(pos(), st());
+    flipScene(); r.push(pos(), st());  // again: back; a new edit empties redo
+    video.currentTime = 2.2; flipScene();  // the scene without actions
+    r.push(st(), notices);
+    console.log(JSON.stringify(r));
+    """)
+    assert out[0] == "[20,90,30,80]"
+    assert out[1] == "[20,90,80,30]" and out[2] == [[1], 1, False, 1, 0]  # 20 + 90 - pos
+    assert out[3] == "[55,90,80,30]" and out[4] == [[1], 2, True, 2, 0]
+    assert out[5] == "[20,90,80,30]" and out[6] == [[1], 1, False, 1, 1]
+    assert out[7] == "[20,90,30,80]" and out[8] == [[], 0, False, 0, 2]
+    assert out[9] == "[55,90,80,30]" and out[10] == [[1], 2, True, 2, 0]
+    assert out[11] == "[55,90,30,80]" and out[12] == [[], 3, True, 3, 0]
+    assert out[13] == [[], 3, True, 3, 0] and out[14][-1] == "preview.js.flip_empty"  # nothing to flip: not an edit
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_what_the_player_sends_holds_the_flips_since_the_save_and_whether_the_main_axis_was_edited_by_hand():
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    fn = re.search(r"window\.getEdits = .*?\n};\n", doc, re.S).group(0)
+    script = f"""
+    const window = {{}}, MAIN = "L0";
+    let touched = new Set(["L0"]), relinked = new Set(), dirty = 3, handMain = false;
+    let flipSet = new Set([1, 4]), savedFlip = new Set([1, 2]);  // 4 flipped and 2 put back since the save
+    const axisInfo = [{{id: "L0", actions: [{{at: 5, pos: 7}}]}}];
+    {fn}
+    const a = window.getEdits();
+    flipSet = new Set([1, 2]); touched.clear(); dirty = 4;  // everything as saved
+    const b = window.getEdits();
+    handMain = true; touched.add("L0"); flipSet = new Set([1, 2, 3]);
+    console.log(JSON.stringify([a, b, window.getEdits()]));
+    """
+    a, b, c = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert a == {"axes": {"L0": [[5, 7]]}, "relink": [], "flips": [4, 2], "main_hand": False}
+    assert b is None and c["flips"] == [3] and c["main_hand"] is True
 
 
 def test_the_player_data_for_editing_other_axes():
@@ -267,6 +374,7 @@ def test_the_player_data_for_editing_other_axes():
     assert data["axis_follow"]["R2"] == {"gain": 0.7, "follow": "same"} and data["axis_follow"]["R1"] == {"gain": 0.5, "follow": "opposite"}
     for ident in ("axissel", "axistools", "follow", "neutral", "fillmain", "relink"):
         assert f'id="{ident}"' in doc
+    assert 'id="axissel"' in player_html("/media/abc", fs, axes={"R2": fs}, editable=False)  # choosing what to view stays
     help_box = re.search(r'<div id="help">(.*?)</div>', doc, re.S).group(1)
     assert "切換軸" in help_box and "跟隨主軸" in help_box and "貼齊主軸" in help_box and "@@" not in doc
     plain = _data(player_html("/media/abc", fs))  # the 預覽 tab: no automatic axes
@@ -416,3 +524,11 @@ def test_g_adds_a_point_at_every_stroke_time_without_moving_the_axis():
     assert out[0] == ["[[0,50],[1000,35],[2000,20],[3000,40],[4000,60],[5000,80]]", 1, 1, True]  # on the line 50 -> 20 -> 80
     assert out[1] == [True, 1] and out[2] == "[[0,1]]"
     assert out[3] == "[[1500,40],[2000,45],[3000,55],[3500,60]]"
+
+
+def test_a_player_made_again_is_never_the_same_page_as_the_one_shown():
+    # Gradio leaves a component alone when its value is unchanged: loading the same files again (or a save that changes
+    # nothing the page shows) must still replace the iframe, so each one carries its own number
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    assert iframe(doc) != iframe(doc)
+    assert 'height:calc(100vh - 236px);min-height:480px' in iframe(doc, "calc(100vh - 236px)", 480)
