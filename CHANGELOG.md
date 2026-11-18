@@ -4,7 +4,7 @@
 
 ## 2026-11-18 — 工具分頁輸入輸出並排（commit: `Put tool tab input and output side by side`）
 - 目的：輸出檔案區塊在頁面最下方，要捲動才看得到。
-- 修改：webui_layout.py 把輸出檔案與結果訊息移到上方，右欄與左欄的輸入檔案並排（比例 3:2，上傳框高度 140 px）。
+- 修改：webui_layout.py 把輸出檔案與結果訊息移到上方，右欄與左欄的輸入檔案並排（比例 3:2，上傳框高度 140 px）；輸出方式、儲存位置、備份選項與合併／分割按鈕也移到右欄，順序為選項、按鈕、結果訊息、輸出檔案。
 - 驗證：`uv run pytest` 573 通過；版面未在瀏覽器實測。
 
 ## 2026-11-18 — 編輯時顯示簡易按鍵列（commit: `Show a compact edit key bar under the player`）

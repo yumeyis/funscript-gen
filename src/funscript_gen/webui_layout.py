@@ -402,27 +402,31 @@ def build() -> gr.Blocks:
                             tool_in = ui(gr.File, label=L("web.tool.files"), file_count="multiple",
                                          file_types=[".funscript", ".json"], type="filepath", elem_id="tool-in", height=140)
                     with gr.Column(scale=3, min_width=240):
-                        tool_files = ui(gr.File, label=L("web.tool.out"), file_count="multiple")
+                        if LOCAL_FILES:
+                            tool_where = ui(gr.Radio, value="beside", label=L("web.tool.where"),
+                                            info=L("web.tool.where_info"),
+                                            choices=Late(lambda: [(t("web.tool.where_beside"), "beside"),
+                                                                  (t("web.tool.where_elsewhere"), "elsewhere")]))
+                            tool_keep = ui(gr.Radio, value="backup", label=L("web.tool.keep"),
+                                           info=L("web.tool.keep_info"),
+                                           choices=Late(lambda: [(t("web.tool.keep_backup"), "backup"),
+                                                                 (t("web.tool.keep_overwrite"), "overwrite")]))
+                            tool_out_row, tool_out, (tool_out_pick,) = path_row(
+                                "tool-out", "web.tool.folder", {"folder": "web.tool.pick_folder"},
+                                info="web.tool.folder_info", visible=False, elem_id="tool-out")
+                        else:
+                            tool_where, tool_keep, tool_out = gr.State("beside"), gr.State("backup"), gr.State("")
+                        with gr.Row():
+                            tool_merge = ui(gr.Button, value=L("web.tool.merge"), variant="primary", scale=0,
+                                            visible=False)
+                            tool_split = ui(gr.Button, value=L("web.tool.split"), variant="primary", scale=0,
+                                            visible=False)
                         tool_result = gr.Markdown()
+                        tool_files = ui(gr.File, label=L("web.tool.out"), file_count="multiple")
                 tool_msg = gr.Markdown()
                 tool_table = ui(gr.Dataframe, headers=Late(tool_headers), label=L("web.tool.table"),
                                 interactive=False, wrap=True)
                 tool_view = gr.HTML(elem_id="tool-view")
-                if LOCAL_FILES:
-                    tool_where = ui(gr.Radio, value="beside", label=L("web.tool.where"), info=L("web.tool.where_info"),
-                                    choices=Late(lambda: [(t("web.tool.where_beside"), "beside"),
-                                                          (t("web.tool.where_elsewhere"), "elsewhere")]))
-                    tool_keep = ui(gr.Radio, value="backup", label=L("web.tool.keep"), info=L("web.tool.keep_info"),
-                                   choices=Late(lambda: [(t("web.tool.keep_backup"), "backup"),
-                                                         (t("web.tool.keep_overwrite"), "overwrite")]))
-                    tool_out_row, tool_out, (tool_out_pick,) = path_row(
-                        "tool-out", "web.tool.folder", {"folder": "web.tool.pick_folder"},
-                        info="web.tool.folder_info", visible=False, elem_id="tool-out")
-                else:
-                    tool_where, tool_keep, tool_out = gr.State("beside"), gr.State("backup"), gr.State("")
-                with gr.Row():
-                    tool_merge = ui(gr.Button, value=L("web.tool.merge"), variant="primary", scale=0, visible=False)
-                    tool_split = ui(gr.Button, value=L("web.tool.split"), variant="primary", scale=0, visible=False)
                 tool_plan = gr.State()
 
             with ui(gr.Tab, label=L("web.tab.output")) as out_tab:
