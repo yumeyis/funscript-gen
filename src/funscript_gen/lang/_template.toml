@@ -447,8 +447,8 @@ name = ""
 # zh-TW: 動作形狀
 # en: Stroke shape
 "group.shape" = ""
-# zh-TW: 多軸輸出
-# en: Multi-axis
+# zh-TW: 多軸輸出（實驗性）
+# en: Multi-axis (experimental)
 "group.multiaxis" = ""
 # zh-TW: 運算裝置（GPU／CPU）
 # en: Compute device (GPU / CPU)
@@ -1116,7 +1116,7 @@ name = ""
 # en: At sensitivity {threshold} **{scenes}** scenes were found: {cuts} cuts, {continued} chunks of long shots.
 "web.pv.summary" = ""
 # zh-TW: 靈敏度 {lo} 時 {n_lo} 個、{hi} 時 {n_hi} 個（調整後不必重新載入）。
-# en: At sensitivity {lo} there would be {n_lo}, at {hi} {n_hi} (no need to reload after adjusting).
+# en:  At sensitivity {lo} there would be {n_lo}, at {hi} {n_hi} (no need to reload after adjusting).
 "web.pv.summary_steps" = ""
 # zh-TW: 已分別代入影片「{video}」與 funscript「{script}」
 # en: Put the video “{video}” and the funscript “{script}” in their boxes
@@ -1145,8 +1145,8 @@ name = ""
 # zh-TW: **{n}** 個動作點，
 # en: **{n}** actions, 
 "web.run.actions" = ""
-# zh-TW: 多軸：{axes} 的軸檔可個別下載；也可以在下方下載含全部軸的單一檔案（檔名與主軸檔相同）。軸由行程推算，不是從畫面量測。
-# en: Multi-axis: the {axes} files can be downloaded one by one; or download one file with all axes below (it has the main file's name). The axes are derived from the stroke, not measured from the picture.
+# zh-TW: 多軸：{axes} 的軸檔可個別下載；也可以在下方下載含全部軸的單一檔案（檔名與主軸檔相同）。多軸輸出是實驗功能：俯仰、前後、扭轉由行程推算，不是從畫面量測；滾轉看畫面，但尚未和人工腳本比對。
+# en: Multi-axis: the {axes} files can be downloaded one by one; or download one file with all axes below (it has the main file's name). Multi-axis output is experimental: pitch, surge and twist are derived from the stroke, not measured from the picture; roll looks at the picture but has not been compared with hand-made scripts yet.
 "web.run.axes_files" = ""
 
 # --- report ---

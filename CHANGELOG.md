@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 產生多軸標為實驗功能（commit: `Mark multi-axis generation as experimental`）
+- 目的：產生俯仰、前後、扭轉與滾轉軸的功能尚未驗證準確度，讓使用者知道它是實驗功能。
+- 修改：語言包的「多軸輸出」區塊標題與多軸下載說明、`options.py` 中四個軸的 CLI 說明、`README.zh.md`／`README.md` 的功能表、參數表與已知問題加上「實驗性」標示；`_template.toml` 重新產生。
+- 驗證：`uv run pytest` 571 通過；純文字修改，未跑驗證。
+
 ## 2026-11-18 — 預覽分頁改為編輯分頁（commit: `Turn the preview tab into an edit tab`）
 - 目的：反轉與編輯功能分散在「產生」與「預覽」兩處（成對重複的處理函式），「上下顛倒」和「反轉」範圍衝突，編輯器也放不進一個視窗。
 - 修改：「預覽」分頁改名「編輯」，「產生」分頁只預覽並以「編輯」按鈕交給它；新增 `EditSession` 取代重複的處理函式；播放器改成側欄版面（鏡頭卡、編輯工具、鏡頭清單、儲存）、反轉此鏡頭（V）固定範圍、上一步／下一步、所有修改按「儲存」才寫入；`M` 只作用於選取的點；批次的「開啟」直接開到編輯分頁；`iframe()` 加流水號避免相同內容不替換；`web.pv.axes_loaded` 等文字、README、語言包同步。

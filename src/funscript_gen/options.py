@@ -229,20 +229,20 @@ OPTIONS: tuple[Opt, ...] = (
              "instead of a 4 s window's, so slow strokes keep their height",
         ui=True),
     Opt("pitch", "bool", False, ("pitch",), group="multiaxis",
-        help="Also write a pitch axis (R2, <output>.pitch.funscript) derived from the stroke: 50 - gain * stroke. "
+        help="Experimental: also write a pitch axis (R2, <output>.pitch.funscript) derived from the stroke: 50 - gain * stroke. "
              "Not measured from the picture; sway is not generated",
         ui=True),
     Opt("pitch_gain", "float", 0.5, ("pitch_gain",), valid=(0, 1, True, False), group="multiaxis", row="pitch",
         show_if="pitch", slider=(0.1, 1, 0.05), help="--pitch: how far the axis moves per unit of the stroke (0..1)",
         ui=True),
     Opt("surge", "bool", False, ("surge",), group="multiaxis",
-        help="Also write a surge axis (L1, <output>.surge.funscript) derived from the stroke, like --pitch",
+        help="Experimental: also write a surge axis (L1, <output>.surge.funscript) derived from the stroke, like --pitch",
         ui=True),
     Opt("surge_gain", "float", 0.35, ("surge_gain",), valid=(0, 1, True, False), group="multiaxis", row="surge",
         show_if="surge", slider=(0.1, 1, 0.05), help="--surge: how far the axis moves per unit of the stroke (0..1)",
         ui=True),
     Opt("twist", "bool", False, ("twist",), group="multiaxis",
-        help="Also write a twist axis (R0, <output>.twist.funscript) derived from the stroke: on runs of shallow strokes "
+        help="Experimental: also write a twist axis (R0, <output>.twist.funscript) derived from the stroke: on runs of shallow strokes "
              "it twists back and forth once per stroke, elsewhere it stays at 50. Not measured from the picture",
         ui=True),
     Opt("twist_amount", "int", 25, ("twist_amount",), valid=(1, 50, False, False), group="multiaxis", row="twist",
@@ -254,7 +254,7 @@ OPTIONS: tuple[Opt, ...] = (
              "output range); 100 twists on every stroke",
         ui=True),
     Opt("roll", "bool", False, ("roll",), group="multiaxis",
-        help="Also write a roll axis (R1, <output>.roll.funscript): how far the penis's axis has rotated in the picture "
+        help="Experimental: also write a roll axis (R1, <output>.roll.funscript): how far the penis's axis has rotated in the picture "
              "from where it began in the scene (measured from the penis-to-vulva line of the part boxes or from the "
              "motion inside the penis box; 50 where the penis does not rotate or its angle cannot be measured; the "
              "analysis also detects the scenes without part boxes through the scene and computes the flow in the penis box)",
