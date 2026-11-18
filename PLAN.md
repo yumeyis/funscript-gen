@@ -67,7 +67,7 @@
 - **VL6 `choice_probs` 的首 token 機率依賴硬編碼的縮排格式與單一後端**：
   - **程式現況**：`openai_compat.py:38` 的 `answer_prefix` 假設伺服器 guided decoding 的 JSON 輸出永遠是 `indent=2`，並只取欄位值開頭引號後的第 1 個 token 算機率。這在 Ollama、開啟 `<think>` 推理的模型、或 guided decoding 引擎（如 XGrammar）改變空白格式時會失效或靜默回傳 0，且只為了觸發少數 hand／mouth 鏡頭的多一次框選呼叫。
 
-**VN. 結合最新視覺 LLM 研究的改進方向（VN1–VN4、VN6 已實驗，僅 VN5 未驗證）**
+**VN. 結合最新視覺 LLM 研究的改進方向（VN1–VN6 都已實驗，都不採用）**
 
 - **VN1 運動視覺提示（*MotionSight* 範式）：將光流能量與候選框整合進 `region_pick`，並保存全部候選訊號（2026-11-18 已完成實驗，效果未優於現行，不採用）**：
   - **研究依據**：2025–2026 的 *MotionSight*（Zero-Shot Fine-Grained Motion Reasoning via Visual Spotlights）與動態 Set-of-Mark（SoM）證實，在畫面或候選面板上疊加運動聚光燈／光流熱力圖作為「視覺提示（Visual Prompt）」，能大幅提升 VLM 分辨「目標互動運動」與「背景／肢體干擾運動」的能力，且不需微調模型。
@@ -111,12 +111,18 @@
     1. **M 節 20 個漏量鏡頭（`M20`，重跑 `SceneAnalysis` + `RangeAnalysis` + `RegionPick`）**：20 個全部落入 `ptpt`，原本幾乎未測得的 20 個鏡頭中 **5／20 達到 `|r| ≥ 0.3`**（`B03 #14` 0.270 → 0.541、`A06 #0` 0.020 → 0.482、`I01 #4` 0.089 → 0.315、`U01 #2` 0.014 → 0.928、`AC01 #0` 0.002 → 0.953），平均 `|r|` 0.063 → 0.215、中位數 0.049 → 0.083（其餘 15 個仍 `< 0.3`）。
     2. **全部 46 段（`dev,test,dev2`，495 個有效鏡頭的 `RegionPick`）**：`kf_phase_ptpt`（386 `ptpt`＋99 `fallback_few_extrema`＋10 `fallback_trim`，188 個鏡頭改變 `best`）相對同標籤基準 `pick_apc_label` **全面顯著下降**：`dev` F1 0.887 → 0.883（`F1u` −0.005）、`test` F1 0.793 → 0.693（−0.100，`r` −0.090）、`dev2` F1 0.694 → 0.685（`F1u` +0.015），**全部 46 段 F1 0.772 → 0.743（−0.030 [−0.061, −0.004]，+3/−13）、`F1u` 0.798 → 0.802、r 0.518 → 0.488（−0.030 [−0.059, −0.003]）**。單純只縮掉前後各 10% 切點邊界的均勻採樣 **`kf_trim_inner`**（169 個改變 `best`）同樣退步：全部 46 段 **F1 0.772 → 0.759（−0.013 [−0.026, −0.005]，+0/−13，無任何一段變好）、`r` 0.518 → 0.501（−0.017 [−0.036, −0.004]）**（尤其 `dev2` F1 −0.021 [−0.037, −0.010]）。
     3. **結論**：將關鍵幀集中於單一局部週期或縮減至 `[10%, 90%]` 會讓 VLM 失去整段 20 秒鏡頭的全域時間脈絡，且 `Frame 1` 位移導致與 `SceneAnalysis` 的基準框時間不對齊；不取代現行均勻 `np.linspace`。
-- **VN5 以現成多部位偵測器先行驗證或 VLM 自動標註蒸餾擴充本地多部位偵測器（2026-11-18 已備妥路線 A 腳本與 34／144 鏡頭快取，依使用者指示暫停、待續，效果未驗證）**：
+- **VN5 以現成多部位偵測器先行驗證或 VLM 自動標註蒸餾擴充本地多部位偵測器（2026-11-19 路線 A 已跑完 144 個鏡頭：6 種公式都讓分數下降，不採用；路線 B 的前提不成立，不做）**：
   - **研究依據**：2025–2026 的 *YOLOE*（Re-parameterizable Region-Text Alignment）與 VLM 自動標註蒸餾流程，能將大型 VLM／Grounding DINO 的開放詞彙定位能力蒸餾進單一輕量 ONNX 偵測器（推論速度與現有 YOLOv8s 相同）；VN2 實測確認 82%（113／138）具陰莖框鏡頭是對象端移動遮擋，故對象端需要 10 fps 動態追蹤而非第 1 幀靜態座標。
   - **路線 A（免訓練快速驗證——現成 `deepghs` 多部位 ONNX 模型搭配 10 fps 陰莖框，已寫好腳本待下次續跑，估計剩餘約 12–14 分鐘）**：
     - **已實作與前置查證（`scripts/experiments/vn5_experiment.py`）**：利用本機 HuggingFace 快取的三個 `deepghs` YOLOv8s ONNX 模型（`deepghs/anime_face_detection` `face_detect_v1_s`、`deepghs/anime_hand_detection` `hand_detect_v1.0_s`、`deepghs/booru_yolo` `yolov8s_aa11`）建立 `MultiPartBundle`（共用 3 個 ONNX Session 與單次 `640×640` RGB 前處理、`workers=4`，實測 `7.79–8.57 fps`）。在 46 段 `dev,test,dev2` 共找出 144 個具合格 10 fps 陰莖框鏡頭（`has_pussy` 37 個、`missing_pussy` 107 個），並確認將分析長度截為 `has_pussy` 前 6 秒／`missing_pussy` 前 8 秒時，`has_pussy` 的 `distance_sign` 符號與完整 20 秒 **100% 一致（29／29、33／33）**，總待推論影格降至約 8,800 幀。
     - **演算法設計（待收齊全部鏡頭快取後出表）**：從偵測結果提取四類對象端 10 fps 錨點（`cleft`: `vsplt/vsprd/split/sprd`；`hips`: `butt/ass/hip/nopan`；`mouth`: `face` 下緣 72% 或 `head` 下緣 75%；`hand`: 手心）並用中位距濾除跳幀，在覆蓋率 ≥ 0.45 處比較 6 種公式（`vn5_nearest_euclid`、`vn5_vlm_routed_euclid`〔讀取既有 `vn2_anchor` 快取的 `contact_type`〕、`vn5_nearest_proj`、`vn5_vlm_routed_proj`、`vn5_partner_only_proj`、`vn5_tip_plus_partner`）於 46 段上的 `sign_ok` 與 F1／`r`。
     - **目前進度與下次續跑**：已改為 8 幀微批次串流推論並先轉存 `out/vn5/vn2_grounds.json` 後釋放關鍵幀記憶體（避免 9.7 GiB 主機 swap 吃緊），`out/vn5/cache/` 已完成前 **34／144 個鏡頭**（`A02`、`B01`、`C01`、`D01`、`E01`、`A03`、`A01`、`B02` 等）。下次直接執行 `uv run python scripts/experiments/vn5_experiment.py` 即可自動跳過已快取鏡頭並產出 `out/vn5/results.json`（先加 `enable_cpu_mem_arena=False` 或關閉其他耗記憶體程式可進一步降低 swap 壓力）。
+  - **2026-11-19 路線 A 結果（`out/vn5/results.json`，46 段 `dev,test,dev2`、138 個合格鏡頭、8,829 幀，本機 CPU 約 19 分鐘）**：
+    1. **對象端涵蓋率**：`mouth`（臉／頭下緣）90–95%、`hand` 71–76% 幾乎每個鏡頭都有，但它們多半不是實際的接觸點；真正的接觸點 `cleft` 在 `has_pussy` 61.7%（22/37 鏡頭過 0.45）、`missing_pussy` 只有 13.8%（14/101），`hips` 約 30%。最需要補的 `missing_pussy` 鏡頭恰好最缺接觸點。
+    2. **鏡頭方向和人工腳本一致的比例**（|r| ≥ 0.3、|ds| ≥ 0.2）：`has_pussy` 76–86%（`tip_plus_partner` 9/9，但 23 個鏡頭沒有涵蓋），比現有 `distance_sign` 差；`missing_pussy` 61–81%，拿來當方向後備時修正 4–7 個、改錯 8–19 個，6 種公式全部淨負。
+    3. **端到端（相對 `full-1112` 基準，門檻 0.2／0.3）**：12 個組合全部 F1 與 `r` 下降，`F1u` 不變（只改方向）。最好的 `vn5_tip_plus_partner@0.3`：46 段 F1 0.772 → 0.766（−0.006 [−0.021, +0.007]，+2/−3）、`r` 0.521 → 0.506、`sign_ok` 284/332 → 284/333（±0）；最差的 `vn5_nearest_euclid@0.2` F1 −0.075 [−0.136, −0.001]、`r` −0.093、dev `sign_ok` −12。
+    4. **結論**：現成多部位模型給的「對象端」位置在缺陰部框的鏡頭不是接觸點（臉、手常在畫面內但不在動），距離訊號的符號跟行程方向沒有穩定關係；VLM 分流（`vlm_routed`）比最近部位好，仍淨負。路線 B 的前提（10 fps 動態對象框能淨增正確方向數）不成立，蒸餾一個同樣標註的偵測器只會更快地給出同樣的錨點，不做；要再試只剩專門標註「接觸點」（不是部位）的資料，目前沒有。
+    5. **testhost**：腳本加了 `--reverse`、`--providers dml`（DirectML 在 testhost 確認可用）與 Windows 讀 Linux 分析的路徑修正，供之後的離線實驗用；這次本機先跑完，遠端沒有產生結果。
   - **路線 B（VLM＋多教師偽標籤蒸餾微調單一多部位 YOLOv8s／YOLO11s ONNX 模型，依路線 A 結果決定，約 4–8 小時運算＋1–2 小時巡檢）**：若路線 A 證明 10 fps 動態對象框確實能淨增加正確方向數而不誤翻好鏡頭，再從 `dev,test,dev2,dev3`（嚴格排除 `holdout*`，依來源系列切分）抽取 2,500–3,500 幀，結合現有 `PartDetector`（保留 `penis`/`pussy`/`nipple_f`）、`deepghs` 頭／手／身體模型與 VLM 產生經跨幀連續性過濾的高信心偽標籤，於有 GPU 的主機微調單一 `640×640` ONNX 模型整合進 `tracking/parts.py`（同時補上 S1 方向與 `--roll` 側傾覆蓋率，S1 預估上限約 `dev2` F1 +0.015–0.025）。
 - **VN6 視覺 Token 預算優化與新一代輕量 VLM（4B／MoE）基準矩陣（2026-11-18 已測完 `768 / 560 / 448` 解析度矩陣，確定維持 `768`；Ollama／4B 因本機無安裝尚未驗證）**：
   - **研究依據**：Qwen3-VL 等模型採用動態解析度（每 `28×28` 像素一個視覺 token），`image_max_side=768`（`16:9` 約 `768×432`）每張圖占約 450–1,040 個 token，候選區域再確認一次送 7–8 張圖就超過 6,000–8,000 個 token，導致 8 GB 顯卡跑 Ollama 時 KV cache 爆滿與預填充（Prefill）緩慢。而場景人物框與 `region_pick` 屬於粗粒度空間任務，不需要 OCR 等級的 `768` 解析度。
@@ -128,7 +134,7 @@
 
 **建議的順序**：
 1. **2026-11-18 VLM 審視實驗已收尾**：VN3 前綴快取標籤修正已套用至 `_pick_regions`；其餘項目（VN3 `RegionPickCoT`／Schema 精簡、VN2 靜態點定位錨點、VN1 運動視覺提示／擴充候選框、VN4 相位感知關鍵幀、VN6 降解析度至 `560`/`448`）均已完成 24–92 段離線實測並確認不採納。
-2. **下次接續工作（VN5）**：先執行 `uv run python scripts/experiments/vn5_experiment.py` 續完路線 A 剩餘 110／144 個鏡頭（`out/vn5/cache/` 已有 34 個，未碰 `src/`）；依路線 A 結果決定是否進路線 B（在 GPU 主機用偽標籤蒸餾微調單一多部位 ONNX 偵測器）。另若有 Ollama／4B 模型環境可補測 **VN6** 跨模型一致率。
+2. **VN5 已收尾（2026-11-19）**：路線 A 6 種公式全部淨負，路線 B 不做。VLM 審視的 VN1–VN6 都已離線驗證、只採用 VN3 的前綴快取標籤修正；尚待的只有 **VN6** 的 Ollama／4B 跨模型一致率（需要 Ollama 環境，可用 testhost 的可攜版）。
 
 ## 設計審視：程式中確認到的缺陷與新方向（2026-11-16）
 
@@ -439,6 +445,7 @@
 - 2026-11-18 RegionPick 加入運動提示、Frame 1 運動聚光燈或擴充 `penis_ctx`／`flow_peak` 候選框（VN1，`scripts/experiments/vn1_vn2_experiment.py`，46 段 495 鏡頭）：三者相對 `pick_apc_label` 全部退步，分別為 `vn1_motion_prompt` F1 −0.014、`vn1_motion_spot` F1 −0.005 [−0.012, −0.001]、`vn1_part_flow_cands` F1 −0.009、`F1u` −0.005；週期分數提示讓 VLM 過度鎖定背景／肢體規律晃動。
 - 2026-11-18 關鍵幀改為 2 波峰＋2 波谷相位感知採樣或裁去前後 10% 切點（VN4，`scripts/experiments/vn4_vn6_experiment.py`，46 段 495 鏡頭）：雖在 M20 救回 5／20 鏡頭，但 46 段 `RegionPick` 相對 `pick_apc_label` 分別降為 F1 0.743（−0.030 [−0.061, −0.004]）／0.759（−0.013 [−0.026, −0.005]，+0/−13）、`r` −0.030／−0.017，失去全域脈絡並與 Frame 1 偏移。
 - 2026-11-18 調降 AI 關鍵幀或拼圖解析度（768 → 560／448，VN6，`scripts/experiments/vn4_vn6_experiment.py`）：`560`／`448` 雖縮減 46–64% 視覺 token，但 `dev,test` 24 段 `focus_roi` IoU ≥ 0.5 降至 79.1%／72.4%，完整流程 F1 0.844 → 0.823（−0.020）／0.814（−0.029）、`r` −0.038／−0.034；連拼圖降 560 在 46 段亦使 `test` F1 −0.029。
+- 2026-11-19 以現成 `deepghs` 臉／手／身體 ONNX 模型的 10 fps 對象端錨點判斷方向（VN5 路線 A，`scripts/experiments/vn5_experiment.py`，46 段 138 鏡頭）：6 種公式 × 2 門檻全部 F1、`r` 下降（最好的 `tip_plus_partner@0.3` F1 −0.006、`r` −0.016），缺陰部框的鏡頭真正接觸點（`cleft`）只偵測到 14%，臉與手不是接觸點；連帶不做路線 B 的蒸餾偵測器。
 
 **多軸**（2026-11-16，數字在開發紀錄與 DEVELOPMENT）
 - **擺動、側傾、扭轉（L2、R1、R0）由光流推算**：沒有一致的關係（側向位移在兩段跟著 L2、兩段不相關、一段符號相反），候選的 MAE 比固定 50 差（L2 1.86 對 1.09，R1 3.32 對 1.33）；人工腳本中這三軸幾乎一直在 50。側傾 R1 改用部位框的側向偏移、嚴格的閘門（2026-11-17，`--roll`，預設關）：dev 的 9724 秒中一次都沒有達到門檻，所以沒有東西可以和人工腳本比，見該日的紀錄。
@@ -481,12 +488,17 @@
 - **疊在慢速大動作上的小行程（局部殘差轉折點，2026-11-05 整理）**：K01、A06、B04 等鏡頭在慢速大動作上疊有 0.8–4 Hz 的小幅抽動，平滑與 `min_prominence` 會抹掉未產生一階導數變號的小突波，全段高通則會鎖到雜訊（2026-11-04）。可嘗試保留原平滑訊號的主轉折點，另外計算扣除 0.5–0.8 秒局部慢速趨勢後的殘差訊號，只在殘差具明顯局部週期性的區段於主轉折點之間補入次級轉折點。（2026-11-05：評分改為簡化後的人工腳本，K01 的小回跳已不計；開工前先用新定義重算漏掉的比例，確認還有多少是真的漏掉。）
 - **24 fps 的驗證素材**：一般動畫是 23.976 fps，驗證集沒有原生的；2026-11-07 用重新編碼模擬過（見開發紀錄），沒有發現問題，真正的 24 fps 動畫（一拍二、三）仍未驗證。
 - **鏡頭切分與光流同時進行**：切分約佔 15–20% 的時間、只用約 7 核；要先把整支影片的光流場存起來（1 小時直式約 2.7 GB），收益約 1 成。
-- **部位框偵測模型升級與擴充（2026-11-06 整理，未驗證）**：目前 `tracking/parts.py` 使用輕量版 `deepghs/anime_censor_detection`（`censor_detect_v1.0_s`，YOLOv8s，僅含 `penis`、`pussy`、`nipple_f`），在有證據時方向準確率高（dev＋test 87%、holdout 100%），但覆蓋率偏低（dev＋test 190 組僅 15 組有值），且在 3D 動畫（G 系列）短鏡頭召回率近乎 0、口交／手交／肛交鏡頭也沒有對應部位可算距離。後續可評估兩個方向：(1) **換用同系列較大規格模型**（2026-11-06 查證：`anime_censor_detection` 只有 `n`、`s` 兩種規格，沒有 `m`／`x`，`deepghs/anime_nudenet` 也查不到；NudeNet 320n 在 G 系列的偵測率較低，見 2026-11-02，所以這個方向目前沒有更大的候選），先以 `scripts/part_detectors.py` 離線比較在 G 系列與 2D 素材上的 `penis`／`pussy`／同時偵測率與 GPU 推論耗時；(2) **換用或微調涵蓋多部位與 2D＋3D 畫風的 YOLO 模型**（同時標註 `penis`、`pussy`、`anus`、`mouth`、`hand`，或以現有快取抽樣 2D／3D 關鍵幀由 VLM 輔助標註後微調輕量 `YOLO11s` ONNX），讓 `distance_sign` 能從 `penis ↔ pussy` 擴展到 AI 判出的對應 `contact_part`（如口交算 `penis ↔ mouth`、手交算 `penis ↔ hand`）。**上限（2026-11-14）**：dev2 方向錯的 39 個鏡頭中看得到陰莖的只有 11 個，補上對象端的錨點最多改對約四分之一；另外 28 個沒偵測到陰莖的原因要先分類（準確度審視 S1），再決定是加類別還是換偵測器。
+- **部位框偵測模型升級與擴充（2026-11-06 整理，未驗證）**：目前 `tracking/parts.py` 使用輕量版 `deepghs/anime_censor_detection`（`censor_detect_v1.0_s`，YOLOv8s，僅含 `penis`、`pussy`、`nipple_f`），在有證據時方向準確率高（dev＋test 87%、holdout 100%），但覆蓋率偏低（dev＋test 190 組僅 15 組有值），且在 3D 動畫（G 系列）短鏡頭召回率近乎 0、口交／手交／肛交鏡頭也沒有對應部位可算距離。後續可評估兩個方向：(1) **換用同系列較大規格模型**（2026-11-06 查證：`anime_censor_detection` 只有 `n`、`s` 兩種規格，沒有 `m`／`x`，`deepghs/anime_nudenet` 也查不到；NudeNet 320n 在 G 系列的偵測率較低，見 2026-11-02，所以這個方向目前沒有更大的候選），先以 `scripts/part_detectors.py` 離線比較在 G 系列與 2D 素材上的 `penis`／`pussy`／同時偵測率與 GPU 推論耗時；(2) **換用或微調涵蓋多部位與 2D＋3D 畫風的 YOLO 模型**（同時標註 `penis`、`pussy`、`anus`、`mouth`、`hand`，或以現有快取抽樣 2D／3D 關鍵幀由 VLM 輔助標註後微調輕量 `YOLO11s` ONNX），讓 `distance_sign` 能從 `penis ↔ pussy` 擴展到 AI 判出的對應 `contact_part`（如口交算 `penis ↔ mouth`、手交算 `penis ↔ hand`）。**上限（2026-11-14）**：dev2 方向錯的 39 個鏡頭中看得到陰莖的只有 11 個，補上對象端的錨點最多改對約四分之一；另外 28 個沒偵測到陰莖的原因要先分類（準確度審視 S1），再決定是加類別還是換偵測器。2026-11-19 VN5 路線 A：現成臉／手／身體模型的對象端錨點全部淨負（見已放棄的方案），所以 (2) 的「多部位」若只是部位類別不會有幫助，要標的是接觸點。
 - **部位框跟著錯誤方向變化的鏡頭**（B03 2 個、I01 2 個）原因未查明，需要看畫面。
 - **人物占滿畫面的特寫**（A06 #0）在一般模式會抓到第二主成分的小動作；Hybrid 不受影響。
 - **批次處理與預覽編輯器擴充（2026-11-05 整理）**：批次產生一次一支依序處理，`webui` 只能上傳、不能指定伺服器上的資料夾（桌面模式 `app` 可以，見 2026-11-05）；CLI `batch` 的 `--save-analysis`（2026-11-12 已做）；預覽播放器的幅度、頂點／底點與「上下顛倒」都可以只作用在框選的點（2026-11-12 起），但整個鏡頭的「反轉」按鈕與鏡頭表的反轉仍以鏡頭為單位。
 
 ## 開發紀錄（最近）
+
+### 2026-11-19 — 跑完 VN5 路線 A（現成多部位 ONNX 對象端錨點）：全部淨負，不採用，路線 B 不做（未修改主程式）
+- **做了什麼**：本機續跑 `scripts/experiments/vn5_experiment.py`（關閉 ONNX 記憶體池 `enable_cpu_mem_arena=False` 後沒有再被記憶體不足中止），補完 144 個鏡頭的偵測快取（共 8,829 幀，約 19 分鐘），產出 `out/vn5/results.json`。同時讓 testhost 從清單尾端平行跑：腳本加 `--reverse`、`--providers dml`，修正在 Windows 讀 Linux 存的分析（`PosixPath`）與 `WindowsPath` 修補只在非 Windows 生效（`vn1_vn2_experiment.py`、`vn3_experiment.py` 同步），DirectML 在三個模型上確認可用；但遠端開始時本機已跑到 dev2 尾段，遠端沒有貢獻結果。
+- **數字**：見上面 VN5 的「2026-11-19 路線 A 結果」。12 個組合全部 F1、`r` 下降，最好的 `vn5_tip_plus_partner@0.3` 46 段 F1 0.772 → 0.766、`r` 0.521 → 0.506；`missing_pussy` 當方向後備時修正 4–7 個、改錯 8–19 個。
+- **決策**：VN5 不採用，路線 B（蒸餾多部位偵測器）的前提不成立，不做；已放棄的方案加一行。VLM 審視（VN1–VN6）全部收尾。
 
 ### 2026-11-18 — 備妥 VN5（路線 A：現成多部位 ONNX 動態錨點）實驗腳本並記錄後續步驟（暫停待續，未修改主程式）
 - **實作**：新增 `scripts/experiments/vn5_experiment.py`，以 HuggingFace 本機快取的三個 `deepghs` YOLOv8s ONNX 模型（`anime_face_detection`、`anime_hand_detection`、`booru_yolo`）搭配既有 `parts_found` 10 fps 陰莖框提取 `cleft`／`hips`／`mouth`／`hand` 動態對象端錨點，並實作 `MultiPartBundle`（共用 Session＋單次 `640×640` 前處理，實測 `6×2` `8.57 fps`、`4×2` `7.79 fps`）、8 幀微批次串流與 `out/vn5/vn2_grounds.json` 快取轉存。

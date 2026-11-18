@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-19 — 跑完 VN5 路線 A，結果淨負不採用（commit: `Finish VN5 route A offline: partner-part anchors do not help direction`）
+- 目的：完成 VN5 路線 A（現成多部位 ONNX 對象端錨點判斷方向）的剩餘鏡頭，決定是否進行路線 B（蒸餾多部位偵測器）。
+- 修改：`scripts/experiments/vn5_experiment.py` 關閉 ONNX 記憶體池、加 `--reverse` 與 `--providers dml`；三個 `scripts/experiments/` 腳本可在 Windows 讀 Linux 存的分析；`PLAN.md` 記錄結果、已放棄的方案與收尾；主程式（`src/`）未修改。
+- 驗證：46 段 138 個鏡頭，6 種公式 × 2 門檻全部 F1、`r` 下降（最好的 F1 0.772 → 0.766）；路線 B 不做。`uv run pytest` 通過。
+
 ## 2026-11-18 — 建立 VN5（現成多部位 ONNX 動態錨點）實驗腳本並記錄後續步驟（commit: `Prepare VN5 multi-part ONNX experiment script and update PLAN`）
 - 目的：依使用者決定先驗證 VN5 路線 A（免訓練現成 `deepghs` ONNX 頭／手／身體模型搭配 10 fps 陰莖框）並在 `PLAN.md` 記錄路線 A 續跑與路線 B 微調規劃。
 - 修改：新增 `scripts/experiments/vn5_experiment.py`（8 幀串流推論、共用 3 個 ONNX Session 與 `vn2_grounds.json` 轉存）；`PLAN.md` 更新 VN5（路線 A 實作、34/144 鏡頭既有快取與續跑步驟，以及路線 B 偽標籤蒸餾規劃）；主程式（`src/`）未修改。

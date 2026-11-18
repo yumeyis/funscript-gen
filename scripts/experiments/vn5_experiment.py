@@ -14,6 +14,7 @@ import argparse
 import ast
 import gc
 import json
+import os
 import pathlib
 import sys
 import time
@@ -28,7 +29,10 @@ import numpy as np
 import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 
-pathlib.WindowsPath = pathlib.PureWindowsPath  # allow analyses saved on Windows
+if os.name == "nt":
+    pathlib.PosixPath = pathlib.PurePosixPath  # allow analyses saved on Linux
+else:
+    pathlib.WindowsPath = pathlib.PureWindowsPath  # allow analyses saved on Windows
 
 SCRIPTS_EXP_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_EXP_DIR) not in sys.path:
@@ -84,14 +88,24 @@ CONF_THRES = 0.15
 class MultiPartBundle:
     """Three shared ONNX CPU sessions with single 640x640 RGB preprocessing per frame."""
 
-    def __init__(self, threads: int = 2) -> None:
+    def __init__(self, threads: int = 2, providers: str = "cpu") -> None:
+        want = ["DmlExecutionProvider", "CPUExecutionProvider"] if providers == "dml" else ["CPUExecutionProvider"]
         self.sessions: dict[str, tuple[ort.InferenceSession, list[str]]] = {}
         for name, repo, filename, revision in MODEL_SPECS:
             path = hf_hub_download(repo, filename, revision=revision, local_files_only=True)
             so = ort.SessionOptions()
             so.intra_op_num_threads = threads
+            so.enable_cpu_mem_arena = False
             so.add_session_config_entry("session.intra_op.allow_spinning", "0")
-            sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
+            sess = None
+            if want[0] != "CPUExecutionProvider":
+                try:
+                    sess = ort.InferenceSession(str(path), so, providers=want)
+                except Exception as exc:  # DirectML unavailable: fall back to CPU
+                    print(f"  {name}: {want[0]} failed ({exc!s:.80}), using CPU", flush=True)
+            if sess is None:
+                sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
+            print(f"  {name}: ran on {sess.get_providers()[0]}", flush=True)
             names = ast.literal_eval(sess.get_modelmeta().custom_metadata_map["names"])
             labels = [names[i] for i in range(len(names))]
             self.sessions[name] = (sess, labels)
@@ -457,12 +471,12 @@ def _lookup_vn2_ground(vn2_cache: ResponseCache, settings: Settings, sc, parts_f
     return PartnerAnchorGround.model_validate(cached) if cached is not None else None
 
 
-def run_vn5(clip_list: list[Clip], run_dir: Path = BASELINE_RUN) -> dict[str, Any]:
+def run_vn5(clip_list: list[Clip], run_dir: Path = BASELINE_RUN, providers: str = "cpu") -> dict[str, Any]:
     print("\n" + "=" * 72)
     print(f"Subexperiment VN5 Route A: Cached deepghs ONNX partner parts on {len(clip_list)} clips")
     print("=" * 72)
     t_all = time.monotonic()
-    bundle = MultiPartBundle(threads=2)
+    bundle = MultiPartBundle(threads=2, providers=providers)
     settings = Settings()
     vn2_cache = ResponseCache(directory=Path("out/vn1_vn2/cache/vn2_anchor"), enabled=True)
     grounds_cache_path = OUT_DIR / "vn2_grounds.json"
@@ -694,12 +708,16 @@ def run_vn5(clip_list: list[Clip], run_dir: Path = BASELINE_RUN) -> dict[str, An
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--clips", default="dev,test,dev2")
+    ap.add_argument("--reverse", action="store_true", help="walk the clip list in reverse order")
+    ap.add_argument("--providers", default="cpu", choices=("cpu", "dml"))
     args = ap.parse_args()
 
     _, clip_list = load_safe_clips(args.clips)
+    if args.reverse:
+        clip_list = clip_list[::-1]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     res_path = OUT_DIR / "results.json"
-    results = run_vn5(clip_list)
+    results = run_vn5(clip_list, providers=args.providers)
     res_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nSaved VN5 results to {res_path}")
     return 0

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -28,7 +29,8 @@ import cv2
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-pathlib.WindowsPath = pathlib.PureWindowsPath  # allow analyses saved on Windows
+if os.name != "nt":
+    pathlib.WindowsPath = pathlib.PureWindowsPath  # allow analyses saved on Windows
 
 SCRIPTS_EXP_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_EXP_DIR) not in sys.path:

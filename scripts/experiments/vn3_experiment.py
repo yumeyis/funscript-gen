@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import pathlib
 import tempfile
 import time
@@ -32,7 +33,8 @@ import cv2
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-pathlib.WindowsPath = pathlib.PureWindowsPath  # allow analyses saved on Windows
+if os.name != "nt":
+    pathlib.WindowsPath = pathlib.PureWindowsPath  # allow analyses saved on Windows
 
 from funscript_gen.ai.base import LabeledImage, ProviderError  # noqa: E402
 from funscript_gen.ai.cache import ResponseCache  # noqa: E402
