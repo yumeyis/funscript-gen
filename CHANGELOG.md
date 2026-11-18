@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 建立 VN5（現成多部位 ONNX 動態錨點）實驗腳本並記錄後續步驟（commit: `Prepare VN5 multi-part ONNX experiment script and update PLAN`）
+- 目的：依使用者決定先驗證 VN5 路線 A（免訓練現成 `deepghs` ONNX 頭／手／身體模型搭配 10 fps 陰莖框）並在 `PLAN.md` 記錄路線 A 續跑與路線 B 微調規劃。
+- 修改：新增 `scripts/experiments/vn5_experiment.py`（8 幀串流推論、共用 3 個 ONNX Session 與 `vn2_grounds.json` 轉存）；`PLAN.md` 更新 VN5（路線 A 實作、34/144 鏡頭既有快取與續跑步驟，以及路線 B 偽標籤蒸餾規劃）；主程式（`src/`）未修改。
+- 驗證：`vn5_experiment.py` 於本機已完成 34／144 個鏡頭快取並依指示暫停；`uv run ruff check src tests scripts` 與 `uv run pytest` 通過。
+
 ## 2026-11-18 — 離線實驗 VN4（相位感知關鍵幀採樣）與 VN6（視覺 Token 預算／解析度矩陣）（commit: `Test VN4 keyframe sampling and VN6 token budget offline`）
 - 目的：依 `PLAN.md` 視覺 LLM 審視路線離線驗證 VN6（`768 / 560 / 448` 關鍵幀解析度與視覺 token 縮減矩陣）與 VN4（2 波峰＋2 波谷相位感知與切邊內縮關鍵幀採樣）。
 - 修改：新增 `scripts/experiments/vn4_vn6_experiment.py`（隔離快取 `out/vn4_vn6/`，唯讀沿用 `out/vn3/cand_signals/`）；`PLAN.md` 補齊 VN4／VN6 實驗數據與 2 項已放棄方案；主程式（`src/`）未修改。

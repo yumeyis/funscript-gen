@@ -111,9 +111,13 @@
     1. **M 節 20 個漏量鏡頭（`M20`，重跑 `SceneAnalysis` + `RangeAnalysis` + `RegionPick`）**：20 個全部落入 `ptpt`，原本幾乎未測得的 20 個鏡頭中 **5／20 達到 `|r| ≥ 0.3`**（`B03 #14` 0.270 → 0.541、`A06 #0` 0.020 → 0.482、`I01 #4` 0.089 → 0.315、`U01 #2` 0.014 → 0.928、`AC01 #0` 0.002 → 0.953），平均 `|r|` 0.063 → 0.215、中位數 0.049 → 0.083（其餘 15 個仍 `< 0.3`）。
     2. **全部 46 段（`dev,test,dev2`，495 個有效鏡頭的 `RegionPick`）**：`kf_phase_ptpt`（386 `ptpt`＋99 `fallback_few_extrema`＋10 `fallback_trim`，188 個鏡頭改變 `best`）相對同標籤基準 `pick_apc_label` **全面顯著下降**：`dev` F1 0.887 → 0.883（`F1u` −0.005）、`test` F1 0.793 → 0.693（−0.100，`r` −0.090）、`dev2` F1 0.694 → 0.685（`F1u` +0.015），**全部 46 段 F1 0.772 → 0.743（−0.030 [−0.061, −0.004]，+3/−13）、`F1u` 0.798 → 0.802、r 0.518 → 0.488（−0.030 [−0.059, −0.003]）**。單純只縮掉前後各 10% 切點邊界的均勻採樣 **`kf_trim_inner`**（169 個改變 `best`）同樣退步：全部 46 段 **F1 0.772 → 0.759（−0.013 [−0.026, −0.005]，+0/−13，無任何一段變好）、`r` 0.518 → 0.501（−0.017 [−0.036, −0.004]）**（尤其 `dev2` F1 −0.021 [−0.037, −0.010]）。
     3. **結論**：將關鍵幀集中於單一局部週期或縮減至 `[10%, 90%]` 會讓 VLM 失去整段 20 秒鏡頭的全域時間脈絡，且 `Frame 1` 位移導致與 `SceneAnalysis` 的基準框時間不對齊；不取代現行均勻 `np.linspace`。
-- **VN5 以 VLM 自動標註蒸餾（Active Distillation）或開放詞彙輕量模型（*YOLOE*）擴充本地多部位偵測器（未驗證）**：
-  - **研究依據**：2025–2026 的 *YOLOE*（Re-parameterizable Region-Text Alignment）與 VLM 自動標註蒸餾流程，能將大型 VLM／Grounding DINO 的開放詞彙定位能力蒸餾進單一輕量 ONNX 偵測器（推論速度與現有 YOLOv8s 相同）。
-  - **做法（降低 S1 微調成本的工程路徑）**：若要同時解決主軸方向（S1）與側傾軸 `--roll`（目前因缺陰部框涵蓋率僅 9.1–35.7%）的偵測瓶頸，不必人工標註數千張圖：先從現有影片庫抽取 `PartDetector` 已偵測到 `penis` 的關鍵幀，用 VLM（搭配 VN2 的點／框提示與跨幀空間一致性過濾）自動標註 `mouth`、`hand`、`vulva`、`hips/buttocks` 與 `penis_base`，再用這批高信心偽標籤微調輕量 ONNX 模型放進 `tracking/parts.py`。
+- **VN5 以現成多部位偵測器先行驗證或 VLM 自動標註蒸餾擴充本地多部位偵測器（2026-11-18 已備妥路線 A 腳本與 34／144 鏡頭快取，依使用者指示暫停、待續，效果未驗證）**：
+  - **研究依據**：2025–2026 的 *YOLOE*（Re-parameterizable Region-Text Alignment）與 VLM 自動標註蒸餾流程，能將大型 VLM／Grounding DINO 的開放詞彙定位能力蒸餾進單一輕量 ONNX 偵測器（推論速度與現有 YOLOv8s 相同）；VN2 實測確認 82%（113／138）具陰莖框鏡頭是對象端移動遮擋，故對象端需要 10 fps 動態追蹤而非第 1 幀靜態座標。
+  - **路線 A（免訓練快速驗證——現成 `deepghs` 多部位 ONNX 模型搭配 10 fps 陰莖框，已寫好腳本待下次續跑，估計剩餘約 12–14 分鐘）**：
+    - **已實作與前置查證（`scripts/experiments/vn5_experiment.py`）**：利用本機 HuggingFace 快取的三個 `deepghs` YOLOv8s ONNX 模型（`deepghs/anime_face_detection` `face_detect_v1_s`、`deepghs/anime_hand_detection` `hand_detect_v1.0_s`、`deepghs/booru_yolo` `yolov8s_aa11`）建立 `MultiPartBundle`（共用 3 個 ONNX Session 與單次 `640×640` RGB 前處理、`workers=4`，實測 `7.79–8.57 fps`）。在 46 段 `dev,test,dev2` 共找出 144 個具合格 10 fps 陰莖框鏡頭（`has_pussy` 37 個、`missing_pussy` 107 個），並確認將分析長度截為 `has_pussy` 前 6 秒／`missing_pussy` 前 8 秒時，`has_pussy` 的 `distance_sign` 符號與完整 20 秒 **100% 一致（29／29、33／33）**，總待推論影格降至約 8,800 幀。
+    - **演算法設計（待收齊全部鏡頭快取後出表）**：從偵測結果提取四類對象端 10 fps 錨點（`cleft`: `vsplt/vsprd/split/sprd`；`hips`: `butt/ass/hip/nopan`；`mouth`: `face` 下緣 72% 或 `head` 下緣 75%；`hand`: 手心）並用中位距濾除跳幀，在覆蓋率 ≥ 0.45 處比較 6 種公式（`vn5_nearest_euclid`、`vn5_vlm_routed_euclid`〔讀取既有 `vn2_anchor` 快取的 `contact_type`〕、`vn5_nearest_proj`、`vn5_vlm_routed_proj`、`vn5_partner_only_proj`、`vn5_tip_plus_partner`）於 46 段上的 `sign_ok` 與 F1／`r`。
+    - **目前進度與下次續跑**：已改為 8 幀微批次串流推論並先轉存 `out/vn5/vn2_grounds.json` 後釋放關鍵幀記憶體（避免 9.7 GiB 主機 swap 吃緊），`out/vn5/cache/` 已完成前 **34／144 個鏡頭**（`A02`、`B01`、`C01`、`D01`、`E01`、`A03`、`A01`、`B02` 等）。下次直接執行 `uv run python scripts/experiments/vn5_experiment.py` 即可自動跳過已快取鏡頭並產出 `out/vn5/results.json`（先加 `enable_cpu_mem_arena=False` 或關閉其他耗記憶體程式可進一步降低 swap 壓力）。
+  - **路線 B（VLM＋多教師偽標籤蒸餾微調單一多部位 YOLOv8s／YOLO11s ONNX 模型，依路線 A 結果決定，約 4–8 小時運算＋1–2 小時巡檢）**：若路線 A 證明 10 fps 動態對象框確實能淨增加正確方向數而不誤翻好鏡頭，再從 `dev,test,dev2,dev3`（嚴格排除 `holdout*`，依來源系列切分）抽取 2,500–3,500 幀，結合現有 `PartDetector`（保留 `penis`/`pussy`/`nipple_f`）、`deepghs` 頭／手／身體模型與 VLM 產生經跨幀連續性過濾的高信心偽標籤，於有 GPU 的主機微調單一 `640×640` ONNX 模型整合進 `tracking/parts.py`（同時補上 S1 方向與 `--roll` 側傾覆蓋率，S1 預估上限約 `dev2` F1 +0.015–0.025）。
 - **VN6 視覺 Token 預算優化與新一代輕量 VLM（4B／MoE）基準矩陣（2026-11-18 已測完 `768 / 560 / 448` 解析度矩陣，確定維持 `768`；Ollama／4B 因本機無安裝尚未驗證）**：
   - **研究依據**：Qwen3-VL 等模型採用動態解析度（每 `28×28` 像素一個視覺 token），`image_max_side=768`（`16:9` 約 `768×432`）每張圖占約 450–1,040 個 token，候選區域再確認一次送 7–8 張圖就超過 6,000–8,000 個 token，導致 8 GB 顯卡跑 Ollama 時 KV cache 爆滿與預填充（Prefill）緩慢。而場景人物框與 `region_pick` 屬於粗粒度空間任務，不需要 OCR 等級的 `768` 解析度。
   - **做法**：用現有的 `scripts/ai_regress.py` 測試將關鍵幀的 `image_max_side` 從 `768` 調降為 `560` 或 `448`（對齊 `28` 的倍數，視覺 token 減少約 45–65%；編號拼圖 sheet 維持 `768`），並同時對比 `Qwen3-VL-4B-Instruct`、`Qwen3-VL-8B-Instruct`（Ollama 量化版 vs vLLM FP16／AWQ）及新一代開源 VLM 的欄位一致率與耗時，補齊待解決第 8 項的驗證數據。
@@ -124,7 +128,7 @@
 
 **建議的順序**：
 1. **2026-11-18 VLM 審視實驗已收尾**：VN3 前綴快取標籤修正已套用至 `_pick_regions`；其餘項目（VN3 `RegionPickCoT`／Schema 精簡、VN2 靜態點定位錨點、VN1 運動視覺提示／擴充候選框、VN4 相位感知關鍵幀、VN6 降解析度至 `560`/`448`）均已完成 24–92 段離線實測並確認不採納。
-2. **後續若需突破準確度上限或相容新後端**：只剩 **VN5**（以 VLM 偽標籤蒸餾或 *YOLOE* 擴充多部位本地 ONNX 偵測器以真正解決 S1／`--roll` 覆蓋率）與在有 Ollama／4B 模型環境時補測 **VN6** 的跨模型一致率。
+2. **下次接續工作（VN5）**：先執行 `uv run python scripts/experiments/vn5_experiment.py` 續完路線 A 剩餘 110／144 個鏡頭（`out/vn5/cache/` 已有 34 個，未碰 `src/`）；依路線 A 結果決定是否進路線 B（在 GPU 主機用偽標籤蒸餾微調單一多部位 ONNX 偵測器）。另若有 Ollama／4B 模型環境可補測 **VN6** 跨模型一致率。
 
 ## 設計審視：程式中確認到的缺陷與新方向（2026-11-16）
 
@@ -483,6 +487,11 @@
 - **批次處理與預覽編輯器擴充（2026-11-05 整理）**：批次產生一次一支依序處理，`webui` 只能上傳、不能指定伺服器上的資料夾（桌面模式 `app` 可以，見 2026-11-05）；CLI `batch` 的 `--save-analysis`（2026-11-12 已做）；預覽播放器的幅度、頂點／底點與「上下顛倒」都可以只作用在框選的點（2026-11-12 起），但整個鏡頭的「反轉」按鈕與鏡頭表的反轉仍以鏡頭為單位。
 
 ## 開發紀錄（最近）
+
+### 2026-11-18 — 備妥 VN5（路線 A：現成多部位 ONNX 動態錨點）實驗腳本並記錄後續步驟（暫停待續，未修改主程式）
+- **實作**：新增 `scripts/experiments/vn5_experiment.py`，以 HuggingFace 本機快取的三個 `deepghs` YOLOv8s ONNX 模型（`anime_face_detection`、`anime_hand_detection`、`booru_yolo`）搭配既有 `parts_found` 10 fps 陰莖框提取 `cleft`／`hips`／`mouth`／`hand` 動態對象端錨點，並實作 `MultiPartBundle`（共用 Session＋單次 `640×640` 前處理，實測 `6×2` `8.57 fps`、`4×2` `7.79 fps`）、8 幀微批次串流與 `out/vn5/vn2_grounds.json` 快取轉存。
+- **範圍與前測檢查**：46 段共 144 個合格陰莖框鏡頭（`has_pussy` 37 個取前 6 秒、`missing_pussy` 107 個取前 8 秒）；在 `has_pussy` 上確認前 6 秒與前 8 秒之 `distance_sign` 符號與完整 20 秒 **29／29 與 33／33（100%）一致**。
+- **進度與暫停原因**：實跑因驗證機 swap 僅剩 ~50 MiB 兩度觸發 `SIGTERM`（143）中止，已完成 **34／144 個鏡頭**快取於 `out/vn5/cache/` 與 `out/vn5/vn2_grounds.json`；依使用者要求暫停測試並把路線 A 續跑與路線 B 微調步驟寫入 [PLAN.md VN5](PLAN.md#L114)，下次執行 `uv run python scripts/experiments/vn5_experiment.py` 即可接續。
 
 ### 2026-11-18 — VN4（波峰／波谷關鍵幀採樣）與 VN6（關鍵幀解析度與視覺 Token 預算矩陣）離線實驗（未修改主程式）
 - **VN6（`scripts/experiments/vn4_vn6_experiment.py --test-vn6`，vLLM `Qwen/Qwen3-VL-8B-Instruct`，獨立快取 `out/vn4_vn6/cache/`，本機無 `ollama` 故未測 Ollama／4B）**：
