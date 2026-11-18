@@ -1820,9 +1820,21 @@ name = ""
 # zh-TW: 工具
 # en: Tools
 "web.tab.tools" = ""
-# zh-TW: **多軸腳本的合併與分割**。放入一個腳本的各軸檔案（`video.funscript`、`video.surge.funscript`、`video.roll.funscript`…），會合併成一個含全部軸的檔案；放入一個含多軸的檔案，會分割成每個軸一個檔案。放入後自動判斷是哪一種，並先在下方預覽。
-# en: **Merge and split multi-axis scripts.** Put in the files of the axes of one script (`video.funscript`, `video.surge.funscript`, `video.roll.funscript`...) and they are merged into one file holding every axis; put in one file with several axes and it is split into one file per axis. Which one it is gets recognized when the files go in, and the script is shown below first.
+# zh-TW: **合併或分割多軸腳本。** 放入同一個腳本的各軸檔案（`video.funscript`、`video.surge.funscript`、`video.roll.funscript`…）會合併成一個含全部軸的檔案；放入一個含多軸的檔案會分割成每個軸一個檔案。放入後自動判斷是哪一種，並在下方預覽內容。
+# en: **Merge or split multi-axis scripts.** Put in the files of the axes of one script (`video.funscript`, `video.surge.funscript`, `video.roll.funscript`...) and they are merged into one file holding every axis; put in one file with several axes and it is split into one file per axis. Which one it is gets recognized when the files go in, and their content is shown below.
 "web.tool.intro" = ""
+# zh-TW: #### ① 放入腳本
+# en: #### ① Put in the scripts
+"web.tool.step_in" = ""
+# zh-TW: #### ② 確認並輸出
+# en: #### ② Check and write
+"web.tool.step_out" = ""
+# zh-TW: #### 腳本內容
+# en: #### What the script holds
+"web.tool.step_view" = ""
+# zh-TW: 還沒有腳本。放入後，這裡會顯示判斷結果與可以做的事。
+# en: No script yet. Once one is put in, what it is and what can be done with it shows here.
+"web.tool.waiting" = ""
 # zh-TW: funscript 檔案（可一次選取多個）
 # en: funscript files (select several at once)
 "web.tool.files" = ""

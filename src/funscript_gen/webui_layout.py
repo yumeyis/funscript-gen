@@ -106,6 +106,28 @@ footer { display: none !important; }
 #edit-player { padding: 0 !important; }
 .fg-drop { border: 2px dashed transparent; border-radius: var(--radius-lg); padding: 2px; transition: border-color .1s; }
 .fg-drop.fg-over { border-color: var(--color-accent); background: var(--background-fill-secondary); }
+/* The Tools tab: two cards of the same height, a numbered heading on each, the path box one path per line (scrolled
+   sideways instead of wrapped), its button at the top instead of as tall as the box, and what was found as a callout. */
+.fg-tool { align-items: stretch !important; gap: 16px !important; }
+.fg-tool-card { gap: 10px !important; }
+.fg-step p, .fg-step h4 { margin: 0 !important; font-size: 1.05rem; font-weight: 700; }
+#drop-tool-in, #drop-tool-out { align-items: flex-start !important; }
+#drop-tool-in > .column, #drop-tool-out > .column { justify-content: flex-start !important; align-self: flex-end; }
+#drop-tool-in button, #drop-tool-out button { flex: 0 0 auto !important; min-height: 40px; white-space: nowrap; }
+#tool-in textarea { white-space: pre; overflow-x: auto; overflow-wrap: normal; font-family: var(--font-mono);
+  font-size: .82rem; }
+.fg-tool-hint, #tool-msg { border-radius: var(--radius-lg); padding: 10px 14px !important; }
+.fg-tool-hint { border: 1px dashed var(--border-color-primary) !important; }
+.fg-tool-hint .fg-tool-hint { border: 0 !important; padding: 0 !important; }  /* the class is on the inner box too */
+.fg-tool-hint p { color: var(--body-text-color-subdued); margin: 0 !important; }
+#tool-msg:not(:has(p)), #tool-result:not(:has(p)) { display: none !important; }
+#tool-msg:has(p) { border-left: 4px solid var(--color-accent) !important; background: var(--background-fill-secondary); }
+#tool-msg p, #tool-msg li { margin: 2px 0 !important; }
+.fg-tool-run { margin-top: 4px; }
+.fg-tool-run button { width: 100%; }
+#tool-result:has(p) { border-left: 4px solid var(--color-green-500, #22c55e) !important; padding: 8px 14px !important;
+  background: var(--background-fill-secondary); border-radius: var(--radius-lg); }
+#tool-result p, #tool-result li { margin: 2px 0 !important; overflow-wrap: anywhere; }
 """
 UI_JS = """() => {
   if (window.fgDropped) return;
@@ -390,18 +412,24 @@ def build() -> gr.Blocks:
 
             with ui(gr.Tab, label=L("web.tab.tools"), id="tools"):
                 ui(gr.Markdown, value=L("web.tool.intro"))
-                with gr.Row(equal_height=False):
-                    with gr.Column(scale=2, min_width=240):
+                # Two cards side by side: what goes in (left), what was found and what comes out (right); the
+                # content of the scripts below them once there is some.
+                with gr.Row(equal_height=False, elem_classes=["fg-tool"]):
+                    with gr.Column(scale=1, min_width=320, variant="panel", elem_classes=["fg-tool-card"]):
+                        ui(gr.Markdown, value=L("web.tool.step_in"), elem_classes=["fg-step"])
                         if LOCAL_FILES:
-                            tool_auto = ui(gr.Checkbox, label=L("web.tool.auto"), value=True, info=L("web.tool.auto_info"))
                             _, tool_in, (tool_in_pick,) = path_row(
                                 "tool-in", "web.tool.files_local", {"scripts": "web.tool.pick_scripts"},
-                                info="web.tool.files_info", lines=4, elem_id="tool-in")
+                                info="web.tool.files_info", lines=5, elem_id="tool-in")
+                            tool_auto = ui(gr.Checkbox, label=L("web.tool.auto"), value=True, info=L("web.tool.auto_info"))
                         else:
                             tool_auto = gr.State(False)
                             tool_in = ui(gr.File, label=L("web.tool.files"), file_count="multiple",
                                          file_types=[".funscript", ".json"], type="filepath", elem_id="tool-in", height=140)
-                    with gr.Column(scale=3, min_width=240):
+                    with gr.Column(scale=1, min_width=320, variant="panel", elem_classes=["fg-tool-card"]):
+                        ui(gr.Markdown, value=L("web.tool.step_out"), elem_classes=["fg-step"])
+                        tool_hint = ui(gr.Markdown, value=L("web.tool.waiting"), elem_classes=["fg-tool-hint"])
+                        tool_msg = gr.Markdown(elem_id="tool-msg")
                         if LOCAL_FILES:
                             tool_where = ui(gr.Radio, value="beside", label=L("web.tool.where"),
                                             info=L("web.tool.where_info"),
@@ -416,17 +444,18 @@ def build() -> gr.Blocks:
                                 info="web.tool.folder_info", visible=False, elem_id="tool-out")
                         else:
                             tool_where, tool_keep, tool_out = gr.State("beside"), gr.State("backup"), gr.State("")
-                        with gr.Row():
-                            tool_merge = ui(gr.Button, value=L("web.tool.merge"), variant="primary", scale=0,
+                        with gr.Row(elem_classes=["fg-tool-run"]):
+                            tool_merge = ui(gr.Button, value=L("web.tool.merge"), variant="primary", size="lg",
                                             visible=False)
-                            tool_split = ui(gr.Button, value=L("web.tool.split"), variant="primary", scale=0,
+                            tool_split = ui(gr.Button, value=L("web.tool.split"), variant="primary", size="lg",
                                             visible=False)
-                        tool_result = gr.Markdown()
-                        tool_files = ui(gr.File, label=L("web.tool.out"), file_count="multiple")
-                tool_msg = gr.Markdown()
-                tool_table = ui(gr.Dataframe, headers=Late(tool_headers), label=L("web.tool.table"),
-                                interactive=False, wrap=True)
-                tool_view = gr.HTML(elem_id="tool-view")
+                        tool_result = gr.Markdown(elem_id="tool-result")
+                        tool_files = ui(gr.File, label=L("web.tool.out"), file_count="multiple", visible=False)
+                with gr.Column(visible=False) as tool_preview:
+                    ui(gr.Markdown, value=L("web.tool.step_view"), elem_classes=["fg-step"])
+                    tool_table = ui(gr.Dataframe, headers=Late(tool_headers), label=L("web.tool.table"),
+                                    interactive=False, wrap=True, show_label=False)
+                    tool_view = gr.HTML(elem_id="tool-view")
                 tool_plan = gr.State()
 
             with ui(gr.Tab, label=L("web.tab.output")) as out_tab:
@@ -625,12 +654,16 @@ def build() -> gr.Blocks:
         out_open.click(open_output_dir, outputs=out_msg)
         out_beside.input(save_beside, inputs=out_beside, outputs=set_out_msg, queue=False)
         tool_inspected = [tool_plan, tool_msg, tool_table, tool_view, tool_merge, tool_split]
-        tool_in.change(tool_inspect, inputs=tool_in, outputs=tool_inspected)
+        tool_in.change(tool_inspect, inputs=tool_in, outputs=tool_inspected).then(
+            lambda plan: (gr.update(visible=plan is None), gr.update(visible=bool(plan is not None and plan.sets))),
+            inputs=tool_plan, outputs=[tool_hint, tool_preview], queue=False)
         if LOCAL_FILES:
             tool_where.change(tool_where_changed, inputs=tool_where, outputs=[tool_out_row, tool_keep], queue=False)
         for button in (tool_merge, tool_split):
             button.click(tool_run, inputs=[tool_plan, tool_where, tool_out, tool_keep],
-                         outputs=[tool_result, tool_files]).success(tool_cleared, outputs=[tool_in, *tool_inspected])
+                         outputs=[tool_result, tool_files]).success(tool_cleared, outputs=[tool_in, *tool_inspected]
+                                                                    ).then(lambda: gr.update(visible=True),
+                                                                           outputs=tool_files, queue=False)
 
         # The 編輯 tab. The player's own values (where the video is, whether it plays, what was edited: player_js)
         # come before the handler's other inputs; EDIT_VIEW is what the handlers give back.
