@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 修正頁首標題可以捲動（commit: `Keep the web UI header from scrolling`）
+- 目的：改版後左上角的「funscript-gen」標題可以上下捲動。
+- 修改：Gradio 的 Markdown 區塊是 `overflow: auto`，標題的行高（1.5rem × 1.3）四捨五入後比區塊高約 1px，就成了可捲動區域；`webui_layout.UI_CSS` 讓頁首的三個區塊 `overflow: visible`。
+- 驗證：`uv run pytest` 563 通過；瀏覽器中頁首已沒有可捲動的元素（1440px、800px）。
+
 ## 2026-11-18 — Web UI 介面改版（commit: `Redesign the web UI layout, button hierarchy and theme`）
 - 目的：「產生」分頁太長、沒有結果時右欄被空框占滿、取消與刪除按鈕同樣醒目，資訊不易找。
 - 修改：`options.py` 把「輸出」群組拆成五個（較少用的預設收合）；`webui_layout.py` 重排各分頁（產生按鈕固定在上方、結果出現才顯示、說明收進「操作說明」、紅色只用於刪除）、新主題與頁首、隱藏 Gradio 頁尾；語言包加新文字；README（中英）更新步驟 3–4。

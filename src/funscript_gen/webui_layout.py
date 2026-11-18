@@ -59,6 +59,8 @@ UI_CSS = """
 .fg-title p { font-size: 1.5rem; font-weight: 700; line-height: 1.3; }
 .fg-header > .fg-title, .fg-header > .fg-tagline { flex: 0 0 auto !important; width: auto !important; min-width: max-content !important; }
 .fg-header > .fg-version { flex: 1 1 auto !important; }
+/* A Markdown block is overflow: auto; the title's line box rounds a pixel past it, which made the header scroll. */
+.fg-header > .block { overflow: visible !important; }
 .fg-tagline p { color: var(--body-text-color-subdued); }
 .fg-version { margin-left: auto; text-align: right; }
 .fg-version p { color: var(--body-text-color-subdued); font-size: 0.8rem; opacity: .8; }
