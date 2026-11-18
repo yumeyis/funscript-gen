@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 離線實驗 VN4（相位感知關鍵幀採樣）與 VN6（視覺 Token 預算／解析度矩陣）（commit: `Test VN4 keyframe sampling and VN6 token budget offline`）
+- 目的：依 `PLAN.md` 視覺 LLM 審視路線離線驗證 VN6（`768 / 560 / 448` 關鍵幀解析度與視覺 token 縮減矩陣）與 VN4（2 波峰＋2 波谷相位感知與切邊內縮關鍵幀採樣）。
+- 修改：新增 `scripts/experiments/vn4_vn6_experiment.py`（隔離快取 `out/vn4_vn6/`，唯讀沿用 `out/vn3/cand_signals/`）；`PLAN.md` 補齊 VN4／VN6 實驗數據與 2 項已放棄方案；主程式（`src/`）未修改。
+- 驗證：VN6（本機無 `ollama`，於 vLLM 實測 8B）降關鍵幀為 `560`／`448` 雖省 46–64% token、完整 `A04` 快 9–16%，但 `dev,test` 24 段 `focus_roi` 一致率僅 79.1%／72.4%，F1 0.844 → 0.823／0.814；VN4 雖在 `M20` 救回 5／20 鏡頭，但 46 段 495 鏡頭 `RegionPick` 中 `kf_phase_ptpt` F1 −0.030 [−0.061, −0.004]、`kf_trim_inner` F1 −0.013 [−0.026, −0.005]（+0/−13）；`uv run ruff check src tests scripts` 與 `uv run pytest` 通過。
+
 ## 2026-11-18 — 離線實驗 VN1（運動視覺提示／擴充候選框）與 VN2（VLM 點定位對象端錨點）（commit: `Test VN1 motion-guided region_pick and VN2 point grounding offline`）
 - 目的：依 `PLAN.md` 視覺 LLM 審視路線離線驗證 VN2（以點定位對象端入口＋陰莖根部補 S1 方向）與 VN1（在 `region_pick` 加入運動視覺提示、聚光燈熱力圖與部位／光流峰值候選框）。
 - 修改：新增 `scripts/experiments/vn1_vn2_experiment.py`（隔離快取 `out/vn1_vn2/`，唯讀沿用 `out/vn3/cand_signals/`）；`PLAN.md` 記錄 VN1／VN2 實驗數據並將未通過的變體列入已放棄方案；主程式（`src/`）與快取格式不修改。
