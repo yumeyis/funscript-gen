@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 視覺 LLM 審視與 VN3 實驗（前綴快取、呼叫精簡與因果化 Schema）（commit: `Review VLM pipeline and test VN3 prefix cache and schema variants`）
+- 目的：結合 2025–2026 視覺語言模型研究審視現有 AI 流程的缺點與改進方向（VL1–VL6、VN1–VN6），並離線驗證 VN3 的四項實驗。
+- 修改：PLAN 新增「視覺 LLM 審視（2026-11-18）」、VN3 實驗數據與 3 項已放棄方案；新增 `scripts/experiments/vn3_experiment.py`；主程式未修改。
+- 驗證：A04 上對齊 `_pick_regions` 圖片標籤讓選區階段加速 26.2%（16.25 → 11.99 秒，46 段 F1 0.772 → 0.772）；`RegionPick` 先輸出簡短觀察欄位（`pick_cot`）在 dev2 22 段 F1 0.694 → 0.711（+0.017 [+0.002, +0.038]，+7/−0）、`F1u` 0.742 → 0.772（+0.030）；退回 `second`、372 拼圖與精簡／合併 `SceneAnalysis` 分數下降，不採用。`uv run pytest` 全部通過。
+
 ## 2026-11-18 — 工具分頁標題不再出現捲軸（commit: `Keep the tools tab headings from scrolling`）
 - 目的：Windows 上工具分頁兩張卡片的標題右邊多出捲軸。
 - 修改：webui_layout.py 讓標題、提示框、判斷結果與結果訊息的 Markdown 區塊改為 `overflow: visible`。
