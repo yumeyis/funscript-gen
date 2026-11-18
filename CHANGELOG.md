@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 離線實驗 VN1（運動視覺提示／擴充候選框）與 VN2（VLM 點定位對象端錨點）（commit: `Test VN1 motion-guided region_pick and VN2 point grounding offline`）
+- 目的：依 `PLAN.md` 視覺 LLM 審視路線離線驗證 VN2（以點定位對象端入口＋陰莖根部補 S1 方向）與 VN1（在 `region_pick` 加入運動視覺提示、聚光燈熱力圖與部位／光流峰值候選框）。
+- 修改：新增 `scripts/experiments/vn1_vn2_experiment.py`（隔離快取 `out/vn1_vn2/`，唯讀沿用 `out/vn3/cand_signals/`）；`PLAN.md` 記錄 VN1／VN2 實驗數據並將未通過的變體列入已放棄方案；主程式（`src/`）與快取格式不修改。
+- 驗證：46 段（`dev,test,dev2`）上 VN2 138 個具陰莖框鏡頭中 38.4% 點位塌縮，`vn2_tip_exposure` 單鏡頭正確率雖達 85.4%（35/41）但端到端 F1 0.772 → 0.769、`sign_ok` 284 → 285（+1）；VN1 495 個鏡頭上三種變體相對 `pick_apc_label` 皆退步（`vn1_motion_prompt` F1 −0.014、`vn1_motion_spot` F1 −0.005 [−0.012, −0.001]、`vn1_part_flow_cands` F1 −0.009）；`uv run ruff check` 與 `uv run pytest` 通過。
+
 ## 2026-11-18 — 修正 `_pick_regions` 前綴快取標籤並於 `dev3` 驗證 `RegionPickCoT`（commit: `Align region_pick frame labels for vLLM prefix caching`）
 - 目的：將 VN3 已驗證零風險且加速 26% 的前綴快取標籤修正套用至主程式，並在 `dev3` 確認 `RegionPickCoT` 是否跨資料重現。
 - 修改：`pipeline._pick_regions` 改用與場景分析一致的 `Frame {i + 1} (t={...:.2f}s):` 標籤；`tests/test_regions.py` 補上標籤檢查測試；`vn3_experiment.py` 補上 `--bench-cot-apc` 與 `--test-dev3-cot`；PLAN 記錄 `dev3` 結果並將 `RegionPickCoT` 列入已放棄方案。
