@@ -750,6 +750,9 @@ name = ""
 # zh-TW: <k>空白</k> 播放/暫停　<k>←</k><k>→</k> 上/下一個動作點　<k>Shift</k>+<k>←</k><k>→</k> ±5 秒　<k>,</k><k>.</k> 逐幀　右鍵拖曳時間軸 捲動
 # en: <k>Space</k> play/pause  <k>←</k><k>→</k> previous/next action  <k>Shift</k>+<k>←</k><k>→</k> ±5 s  <k>,</k><k>.</k> frame by frame  right-drag the timeline to scroll
 "preview.keys" = ""
+# zh-TW: 編輯：<k>A</k> 新增　<k>Delete</k> 刪除　<k>↑</k><k>↓</k> 移動位置　<k>-</k><k>+</k> 幅度　<k>M</k> 上下顛倒　<k>V</k> 反轉鏡頭　<k>Ctrl</k>+<k>Z</k> 上一步　<k>Ctrl</k>+<k>S</k> 儲存　<k>E</k> 結束編輯
+# en: Edit: <k>A</k> add  <k>Delete</k> delete  <k>↑</k><k>↓</k> move  <k>-</k><k>+</k> size  <k>M</k> mirror  <k>V</k> flip scene  <k>Ctrl</k>+<k>Z</k> undo  <k>Ctrl</k>+<k>S</k> save  <k>E</k> exit edit
+"preview.edit_keys" = ""
 # zh-TW: 選取：點動作點，或 <k>←</k><k>→</k> 跳到上/下一個點；在空白處拖曳框選多個點，<k>Shift</k>+點選或框選加選
 # en: Select: click an action, or <k>←</k><k>→</k> to go to the previous/next one; drag on empty space to select several, <k>Shift</k>+click or drag to add to the selection
 "preview.help.select" = ""

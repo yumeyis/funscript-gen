@@ -152,6 +152,8 @@ input[type=number] { font: inherit; width: 3.5em; color: var(--text); background
 body.axes-on .multi { display: inline; }
 select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--grid);
          border-radius: 4px; padding: 0 2px; max-width: 100%; }
+.editkeys { display: none; }
+body.editing .editkeys { display: inline; }
 body.editing #timeline { outline: 2px solid var(--line); cursor: crosshair; }
 body.editing #bar { cursor: ns-resize; }
 /* The editing layout: everything in one window (the page gives the iframe the window's height). The video takes
@@ -235,6 +237,7 @@ button.primary.dirty { background: var(--cursor); }
     <label id="roilabel" title="@@preview.roi_title@@">
       <input type="checkbox" id="roion" checked> @@preview.roi@@<b id="iroi"></b></label>
     <span>@@preview.keys@@</span>
+    __EDITKEYS__
   </div>
 </div>
 <div id="splith" class="split" title="@@preview.split_h_title@@"></div>
@@ -1500,6 +1503,7 @@ def player_html(
     return _localize(
         _PLAYER.replace("__SIDE__", _SIDE if editable else "")
         .replace("__SCENEBAR__", "" if editable else _SCENEBAR)
+        .replace("__EDITKEYS__", '<span class="editkeys">@@preview.edit_keys@@</span>' if editable else "")
         .replace("__AXISBOX__", axisbox)
         .replace("__BODYCLS__", "edit" if editable else "view")
         .replace("__VIDEO__", html.escape(video_url, quote=True))

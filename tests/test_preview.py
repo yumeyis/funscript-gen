@@ -538,3 +538,8 @@ def test_edit_player_has_splitters_for_timeline_height_and_side_width():
     doc = player_html("/media/abc", Funscript([Action(0, 10)]), None, [])
     assert 'id="splitv"' in doc and 'id="splith"' in doc
     assert "var(--tlh" in doc and "var(--sidew" in doc
+
+
+def test_player_has_a_compact_key_bar_for_editing():
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    assert 'class="editkeys"' in doc and "body.editing .editkeys" in doc
