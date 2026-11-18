@@ -90,10 +90,12 @@ class FakeProvider:
     def __init__(self, best: int) -> None:
         self.best = best
         self.calls = 0
+        self.last_labels: list[str] = []
 
     def analyze(self, images, prompt, schema):
         assert schema is RegionPick
         self.calls += 1
+        self.last_labels = [im.label for im in images]
         return RegionPick(best=self.best, second=1)
 
 
@@ -115,6 +117,13 @@ def test_plan_scenes_records_the_pick(provider):
     plans = plan_scenes(_scenes(2), PipelineOptions())
     assert provider.calls == 2
     assert plans[0].pick_name == "A" and plans[0].pick_roi == pytest.approx((0.0, 0.0, 0.5, 1.0))
+
+
+def test_region_pick_uses_timestamp_labels_for_prefix_cache(provider):
+    plan_scenes(_scenes(1), PipelineOptions())
+    assert provider.last_labels[:4] == [
+        "Frame 1 (t=0.00s):", "Frame 2 (t=0.25s):", "Frame 3 (t=0.50s):", "Frame 4 (t=0.75s):",
+    ]
 
 
 def test_pick_of_the_current_region_or_out_of_range_changes_nothing(provider):

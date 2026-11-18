@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-18 — 修正 `_pick_regions` 前綴快取標籤並於 `dev3` 驗證 `RegionPickCoT`（commit: `Align region_pick frame labels for vLLM prefix caching`）
+- 目的：將 VN3 已驗證零風險且加速 26% 的前綴快取標籤修正套用至主程式，並在 `dev3` 確認 `RegionPickCoT` 是否跨資料重現。
+- 修改：`pipeline._pick_regions` 改用與場景分析一致的 `Frame {i + 1} (t={...:.2f}s):` 標籤；`tests/test_regions.py` 補上標籤檢查測試；`vn3_experiment.py` 補上 `--bench-cot-apc` 與 `--test-dev3-cot`；PLAN 記錄 `dev3` 結果並將 `RegionPickCoT` 列入已放棄方案。
+- 驗證：`dev,test` 24 段 `--replay` 與基準 `24/24` 逐點相同，`A04` 完整 `generate` 命中快取且動作 SHA 相同；`dev3` 46 段 `pick_apc_label` F1 0.771 → 0.771、`pick_cot` 未重現增益（`F1u` 0.796 → 0.796 [−0.003, +0.004]）；`uv run pytest` 全部通過。
+
 ## 2026-11-18 — 視覺 LLM 審視與 VN3 實驗（前綴快取、呼叫精簡與因果化 Schema）（commit: `Review VLM pipeline and test VN3 prefix cache and schema variants`）
 - 目的：結合 2025–2026 視覺語言模型研究審視現有 AI 流程的缺點與改進方向（VL1–VL6、VN1–VN6），並離線驗證 VN3 的四項實驗。
 - 修改：PLAN 新增「視覺 LLM 審視（2026-11-18）」、VN3 實驗數據與 3 項已放棄方案；新增 `scripts/experiments/vn3_experiment.py`；主程式未修改。

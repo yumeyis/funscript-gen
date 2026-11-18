@@ -441,7 +441,8 @@ def _pick_regions(plans: list[ScenePlan], workers: int, settings, fmt: str, tick
     def one(plan: ScenePlan) -> None:
         cands = candidates(plan.roi, _subject_boxes(plan, plan.analysis, fmt))
         frames = [f.image for f in plan.scene.keyframes]
-        images = [LabeledImage(f, f"Frame {i + 1}:") for i, f in enumerate(frames)]
+        images = [LabeledImage(f.image, f"Frame {i + 1} (t={f.t_ms / 1000:.2f}s):")
+                  for i, f in enumerate(plan.scene.keyframes)]
         regions = [r for _, r in cands]
         images += [LabeledImage(img, f"Regions {4 * k + 1}-{min(4 * k + 4, len(regions))}:")
                    for k, img in enumerate(sheets(frames, regions))]

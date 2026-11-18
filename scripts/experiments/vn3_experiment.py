@@ -66,6 +66,7 @@ from funscript_gen.video.decoder import iter_frames  # noqa: E402
 from funscript_gen.video.scenes import Scene, detect_scenes  # noqa: E402
 
 BASELINE_RUN = Path("out/runs/full-1112")
+DEV3_RUN = Path("out/runs/dev3-ai")
 OUT_DIR = Path("out/vn3")
 CACHE_ROOT = OUT_DIR / "cache"
 SIGNAL_CACHE_DIR = OUT_DIR / "cand_signals"
@@ -175,8 +176,8 @@ def load_safe_clips(selection: str) -> tuple[dict, list[Clip]]:
     return manifest, selected
 
 
-def load_base_analysis(clip: Clip):
-    return load_analysis(BASELINE_RUN / "default" / f"{clip.name}.analysis.pkl")
+def load_base_analysis(clip: Clip, run_dir: Path = BASELINE_RUN):
+    return load_analysis(run_dir / "default" / f"{clip.name}.analysis.pkl")
 
 
 def score_result(clip: Clip, result) -> dict:
@@ -209,12 +210,12 @@ def _mean(vals: list[float | None]) -> float:
 
 def compare_tables(name: str, scores: dict[str, dict], base: dict[str, dict], clip_list: list[Clip]) -> dict[str, Any]:
     groups = {}
-    for g in ("dev", "test", "dev2"):
+    for g in ("dev", "test", "dev2", "dev3"):
         names = [c.name for c in clip_list if c.group == g and c.name in scores and c.name in base]
         if names:
             groups[g] = names
     all_names = [c.name for c in clip_list if c.name in scores and c.name in base]
-    if all_names:
+    if all_names and list(groups.values()) != [all_names]:
         groups["all"] = all_names
 
     print(f"\n=== {name} ===")
@@ -482,6 +483,221 @@ def run_bench_apc() -> dict[str, Any]:
               f"P2={pick_wall:5.2f}s (prep {pick_prep:4.2f}s) | total={scene_wall + pick_wall:5.2f}s "
               f"({len(todo)}/{len(scene_frames)} scenes)")
     return {"clip": clip.name, "trials": trials}
+
+
+def run_bench_cot_apc() -> dict[str, Any]:
+    print("\n" + "=" * 72)
+    print("Bench CoT vs Standard RegionPick under cold APC (SceneAnalysis -> RegionPick) on A04 (w=8)")
+    print("=" * 72)
+    _, selected = load_safe_clips("A04")
+    clip = selected[0]
+    an = load_base_analysis(clip)
+    settings = Settings()
+    fmt = settings.vllm_bbox_format or default_bbox_format(settings.vllm_model)
+    scenes = detect_scenes(clip.video, threshold=an.key.get("scene_threshold", 30.0))
+    provider = make_provider(None, settings, enabled=False)
+    scene_prompt = __import__("funscript_gen.ai.prompts", fromlist=["SCENE_PROMPT"]).SCENE_PROMPT
+    try:
+        provider.list_models()
+    except ProviderError:
+        pass
+
+    trials = []
+    for mode, salt in (("std", 201), ("cot", 202), ("cot", 203), ("std", 204)):
+        scene_frames: list[tuple[Scene, list[np.ndarray]]] = []
+        for sc in scenes:
+            frames = []
+            for kf in sc.keyframes:
+                img = kf.image.copy()
+                img[0, 0, 0] ^= (salt & 0xFF)
+                img[0, 0, 1] ^= ((salt * 3) & 0xFF)
+                frames.append(img)
+            scene_frames.append((sc, frames))
+
+        t0 = time.monotonic()
+
+        def do_scene(item):
+            sc, frames = item
+            jpegs = [encode_jpeg(f, settings.vllm_image_max_side) for f in frames]
+            labels = [f"Frame {i + 1} (t={kf.t_ms / 1000:.2f}s):" for i, kf in enumerate(sc.keyframes)]
+            ans = _call_with_bytes(provider, labels, jpegs, scene_prompt, SceneAnalysis)
+            return ans, jpegs
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            p1_res = list(pool.map(do_scene, scene_frames))
+        scene_wall = time.monotonic() - t0
+
+        todo = []
+        for (sc, frames), (ans, kf_jpegs) in zip(scene_frames, p1_res):
+            if ans.people_count == 0:
+                continue
+            h, w = frames[0].shape[:2]
+            roi = _general_roi(ans, fmt, w, h)
+            subj = _subject_boxes(ans, fmt, w, h)
+            cands = candidates(roi, subj)
+            todo.append((sc, frames, kf_jpegs, [r for _, r in cands]))
+
+        t1 = time.monotonic()
+
+        def do_pick(item):
+            sc, frames, kf_jpegs, regs = item
+            shs = make_sheets(frames, regs, panel_side=384)
+            sh_jpegs = [encode_jpeg(img, settings.vllm_image_max_side) for img in shs]
+            jpegs = kf_jpegs + sh_jpegs
+            labels = [f"Frame {i + 1} (t={kf.t_ms / 1000:.2f}s):" for i, kf in enumerate(sc.keyframes)]
+            labels += [f"Regions {4 * k + 1}-{min(4 * k + 4, len(regs))}:" for k in range(len(shs))]
+            if mode == "cot":
+                return _call_with_bytes(provider, labels, jpegs, REGION_PROMPT_COT, RegionPickCoT)
+            return _call_with_bytes(provider, labels, jpegs, REGION_PROMPT, RegionPick)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            p2_res = list(pool.map(do_pick, todo))
+        pick_wall = time.monotonic() - t1
+        obs_words = [len(r.observation.split()) for r in p2_res] if mode == "cot" else []
+        obs_chars = [len(r.observation) for r in p2_res] if mode == "cot" else []
+        row = {
+            "mode": mode, "salt": salt, "scenes_p2": len(todo),
+            "scene_wall_s": round(scene_wall, 3),
+            "pick_wall_s": round(pick_wall, 3),
+            "total_wall_s": round(scene_wall + pick_wall, 3),
+            "obs_words_mean": round(float(np.mean(obs_words)), 1) if obs_words else None,
+            "obs_chars_mean": round(float(np.mean(obs_chars)), 1) if obs_chars else None,
+        }
+        trials.append(row)
+        extra = f" | obs={row['obs_words_mean']}w/{row['obs_chars_mean']}c" if obs_words else ""
+        print(f"  [{mode:3s} w=8] P1={scene_wall:5.2f}s | P2={pick_wall:5.2f}s | total={scene_wall + pick_wall:5.2f}s{extra}")
+    return {"clip": clip.name, "trials": trials}
+
+
+def run_test_dev3_cot() -> dict[str, Any]:
+    print("\n" + "=" * 72)
+    print("Follow-up: RegionPickCoT vs pick_apc_label & baseline on dev3-ai (46 clips)")
+    print("=" * 72)
+    meta = json.loads((DEV3_RUN / "run.json").read_text(encoding="utf-8"))
+    _, clip_list = load_safe_clips(",".join(meta["clips"]))
+    settings = Settings()
+    fmt = settings.vllm_bbox_format or default_bbox_format(settings.vllm_model)
+    assert fmt == "rel1000"
+    prov_apc = make_provider("pick_apc_label", settings, enabled=True)
+    prov_cot = make_provider("pick_cot", settings, enabled=True)
+    given, preset = parse_generate_args([])
+
+    picks_by_clip: dict[str, dict[int, dict[str, int]]] = {}
+    flow_jobs: list[tuple[Clip, Any, int, list[Roi]]] = []
+    stats = defaultdict(int)
+    latencies: dict[str, list[float]] = defaultdict(list)
+
+    t0 = time.monotonic()
+    for ci, c in enumerate(clip_list, 1):
+        an = load_base_analysis(c, DEV3_RUN)
+        scs = detect_scenes(c.video, threshold=an.key.get("scene_threshold", 30.0))
+        assert len(scs) == len(an.plans), f"{c.name}: scene count mismatch"
+
+        eligible = []
+        for p, sc in zip(an.plans, scs):
+            if p.mode == "flow" and not p.skip and isinstance(p.analysis, SceneAnalysis):
+                frames = [f.image for f in sc.keyframes]
+                h, w = frames[0].shape[:2]
+                subj = _subject_boxes(p.analysis, fmt, w, h)
+                cands = candidates(p.roi, subj)
+                kf_jpegs = [encode_jpeg(f, settings.vllm_image_max_side) for f in frames]
+                eligible.append((p, sc, frames, cands, kf_jpegs))
+
+        def process_scene(item):
+            p, sc, frames, cands, kf_jpegs = item
+            regs = [r for _, r in cands]
+            r_apc, dt_apc = _run_region_pick_call(prov_apc, settings, sc, frames, regs,
+                                                  panel_side=384, cot=False, kf_jpegs=kf_jpegs)
+            r_cot, dt_cot = _run_region_pick_call(prov_cot, settings, sc, frames, regs,
+                                                  panel_side=384, cot=True, kf_jpegs=kf_jpegs)
+            return p.scene.index, cands, r_apc, dt_apc, r_cot, dt_cot
+
+        with ThreadPoolExecutor(max_workers=settings.vllm_concurrency) as pool:
+            scene_results = list(pool.map(process_scene, eligible))
+
+        picks_by_clip[c.name] = {}
+        n_flow = 0
+        for sidx, cands, r_apc, dt_apc, r_cot, dt_cot in scene_results:
+            stats["eligible"] += 1
+            if dt_apc > 0:
+                latencies["pick_apc_label"].append(dt_apc)
+            if dt_cot > 0:
+                latencies["pick_cot"].append(dt_cot)
+            picks_by_clip[c.name][sidx] = {"apc": r_apc.best, "cot": r_cot.best}
+
+            p = an.plans[sidx]
+            regs = [r for _, r in cands]
+            if r_cot.best != r_apc.best:
+                stats["cot_vs_apc_diff"] += 1
+            need_rois: list[Roi] = []
+            for idx in (r_apc.best, r_cot.best):
+                if 2 <= idx <= len(cands):
+                    r = regs[idx - 1]
+                    if r != p.roi and r != p.pick_roi and r not in need_rois:
+                        need_rois.append(r)
+            if need_rois:
+                flow_jobs.append((c, an, sidx, need_rois))
+                n_flow += 1
+
+        del eligible, scs
+        print(f"  [{ci:2d}/{len(clip_list)}] {c.name:5s}: {len(scene_results):2d} scenes (need flow: {n_flow})", flush=True)
+
+    if flow_jobs:
+        print(f"Computing optical flow in parallel (6 workers) for {len(flow_jobs)} changed scenes...", flush=True)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(lambda job: get_cached_scene_signals(*job), flow_jobs))
+
+    scores: dict[str, dict[str, dict]] = {"baseline": {}, "pick_apc_label": {}, "pick_cot": {}}
+    for c in clip_list:
+        an = load_base_analysis(c, DEV3_RUN)
+        opts = build(for_analysis(an.key, given, preset))
+        scores["baseline"][c.name] = render_and_score(c, an, opts)
+
+        for vname, key in (("pick_apc_label", "apc"), ("pick_cot", "cot")):
+            new_plans = []
+            for p in an.plans:
+                sidx = p.scene.index
+                if sidx not in picks_by_clip[c.name]:
+                    new_plans.append(p)
+                    continue
+                subj = _subject_boxes(p.analysis, "rel1000", 1000, 1000)
+                cands = candidates(p.roi, subj)
+                best = picks_by_clip[c.name][sidx][key]
+                if 2 <= best <= len(cands):
+                    name_k, roi_k = cands[best - 1]
+                    if roi_k == p.roi:
+                        new_plans.append(replace(p, pick_name=name_k, pick_roi=roi_k, pick_source=p.source,
+                                                 pick_pattern=p.sign_pattern, pick_margin=p.sign_margin))
+                    elif roi_k == p.pick_roi and p.pick_source is not None:
+                        new_plans.append(replace(p, pick_name=name_k, pick_roi=roi_k))
+                    else:
+                        sig_dict = get_cached_scene_signals(c, an, sidx, [roi_k])
+                        t_k, x_k, pat_k, mar_k = sig_dict[roi_key(roi_k)]
+                        new_plans.append(replace(p, pick_name=name_k, pick_roi=roi_k, pick_source=(t_k, x_k),
+                                                 pick_pattern=pat_k, pick_margin=mar_k))
+                else:
+                    new_plans.append(replace(p, pick_name=None, pick_roi=None, pick_source=None,
+                                             pick_pattern=None, pick_margin=None))
+            scores[vname][c.name] = render_and_score(c, replace(an, plans=new_plans), opts)
+
+    elapsed = time.monotonic() - t0
+    print(f"\ndev3 RegionPickCoT evaluation finished in {elapsed:.1f}s | stats: {dict(stats)}")
+    for k, lats in latencies.items():
+        if lats:
+            print(f"  Avg uncached latency {k}: {np.mean(lats):.2f}s (n={len(lats)})")
+
+    tables = {
+        "pick_apc_label": compare_tables("dev3 pick_apc_label vs baseline", scores["pick_apc_label"], scores["baseline"], clip_list),
+        "pick_cot_vs_base": compare_tables("dev3 pick_cot vs baseline", scores["pick_cot"], scores["baseline"], clip_list),
+        "pick_cot_vs_apc": compare_tables("dev3 pick_cot vs pick_apc_label", scores["pick_cot"], scores["pick_apc_label"], clip_list),
+    }
+    return {
+        "stats": dict(stats),
+        "elapsed_s": round(elapsed, 1),
+        "latencies_mean_s": {k: round(float(np.mean(v)), 3) for k, v in latencies.items() if v},
+        "tables": tables,
+        "per_clip": scores,
+    }
 
 
 # --- Subexperiment B: Stroke range ablation --------------------------------------------------------------------------
@@ -1019,14 +1235,17 @@ def run_test_scene_schema(selection: str = "dev,test") -> dict[str, Any]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bench-apc", action="store_true")
+    ap.add_argument("--bench-cot-apc", action="store_true")
     ap.add_argument("--ablate-range", action="store_true")
     ap.add_argument("--test-region-pick", action="store_true")
+    ap.add_argument("--test-dev3-cot", action="store_true")
     ap.add_argument("--test-scene-schema", action="store_true")
     ap.add_argument("--scene-clips", default="dev,test")
     ap.add_argument("--all", action="store_true")
     args = ap.parse_args()
 
-    if not any((args.bench_apc, args.ablate_range, args.test_region_pick, args.test_scene_schema, args.all)):
+    if not any((args.bench_apc, args.bench_cot_apc, args.ablate_range, args.test_region_pick,
+                args.test_dev3_cot, args.test_scene_schema, args.all)):
         ap.print_help()
         return 1
 
@@ -1036,11 +1255,15 @@ def main() -> int:
 
     if args.all or args.bench_apc:
         results["bench_apc"] = run_bench_apc()
+    if args.bench_cot_apc:
+        results["bench_cot_apc"] = run_bench_cot_apc()
     if args.all or args.ablate_range:
         results["ablate_range"] = run_ablate_range()
     if args.all or args.test_region_pick:
         _, clip_list = load_safe_clips("dev,test,dev2")
         results["region_pick"] = run_test_region_pick(clip_list)
+    if args.test_dev3_cot:
+        results["dev3_cot"] = run_test_dev3_cot()
     if args.all or args.test_scene_schema:
         results["scene_schema"] = run_test_scene_schema(args.scene_clips)
 
