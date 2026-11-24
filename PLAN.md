@@ -265,7 +265,6 @@
 
 **產品與工程（可以直接做）**
 - **主軸手動編輯的點在重新產生後仍會遺失**：它們依附於當時的設定（位置隨設定變），要以時間範圍存成「相對自動輸出的修正」才對得回去；手動軸（`Job.axis_manual`）已在同一支影片重新產生時保留。
-- **mypy 還沒涵蓋 `pipeline.py`（44 個錯誤）、`webui.py`（48 個）**：多為逐步填入的 Optional 欄位，要先改 `ScenePlan` 的欄位型態；`direction`、`roll`、`decidable`、`axes` 已納入。
 - **長影片（C5）**：分析依鏡頭存檔續跑；記憶體隨長度增長（1 小時 3.5 GB，2 小時與 Windows 上未量）；Web UI 一次一個工作。
 - **批次**：Web UI 不能指定伺服器上的資料夾（桌面模式可以）；鏡頭表與整個鏡頭的「反轉」仍以鏡頭為單位（框選的點已可上下顛倒）。
 - **分析檔改成 npz＋JSON（D1）**：現在是受限載入的 pickle；屬於格式變更，要配合版本號。
@@ -282,6 +281,11 @@
 - **待查明的個別鏡頭**：部位框跟著錯誤方向變化（B03 2 個、I01 2 個，要看畫面）；人物占滿畫面的特寫（A06 #0）一般模式抓到第二主成分的小動作。
 
 ## 開發紀錄（最近）
+
+### 2026-11-24 — mypy 涵蓋 `pipeline.py`、`webui.py`、`webui_layout.py`（只改型態，行為不變）
+- `ScenePlan.analysis`／`range_analysis`、`HybridAnalysis`、`PipelineOptions.ai_settings` 的型態從 `object` 改成實際的類別（`TYPE_CHECKING` 匯入，執行時不變）；`bbox` 格式用 `BBoxFormat`；幾處 Optional 欄位加 `assert` 或 `None` 判斷（原本是 None 就會當掉的地方）；`dataclasses.replace(**dict)` 與 Gradio 的 `__signature__` 以 `cast`／`type: ignore` 處理。
+- `EditSession` 改用 `isinstance(self.job, Job／PreviewJob)` 區分兩種來源（原本用 `source` 字串，mypy 無法縮小型態）。
+- 驗證：`uv run pytest` 全過，`uvx mypy@1.18.2` 15 個檔案無錯誤；沒有改輸出，沒有跑驗證分數。
 
 ### 2026-11-24 — 播放器：多軸編輯的其餘功能（連動編輯、各軸的鏡頭反轉、只有主軸的腳本新增軸、推算軸即時更新）
 - **「所有其他軸」連動**：工具列的勾選框；勾選時跟隨（`F`）、歸中（`C`）、補點（`G`）、貼上與在其他軸的鏡頭反轉同時作用在所有其他軸，由 `onAxes` 統一處理；復原堆疊多一種 `{group: [...]}` 項目，一次 `Ctrl+Z`／重做整組還原。

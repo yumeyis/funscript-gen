@@ -486,7 +486,7 @@ def dropped(zone: str, paths, batch_text: str = "", auto: bool = False) -> tuple
     note = ""
     if video and script:
         note = t("web.pv.picked_both", video=video.name, script=script.name)
-    elif len(videos) > 1:
+    elif video and len(videos) > 1:
         note = t("web.pv.picked_one", video=video.name)
     elif script and not video:
         note = t("web.pv.picked_script", script=script.name)
@@ -787,6 +787,7 @@ class PreviewJob:
     def split(self, threshold: float) -> None:
         """Split the scenes at `threshold`. Flips stay in the script, but the scene numbers change, so they are no
         longer marked."""
+        assert self.diffs is not None  # the page only offers it when the differences were kept
         scenes = split_scenes(self.diffs, threshold)
         self.threshold = threshold
         self.starts, self.ends = [sc.start_ms for sc in scenes], [sc.end_ms for sc in scenes]
@@ -1019,7 +1020,8 @@ def job_axes(job: Job) -> dict[str, Funscript]:
     make)."""
     axes = derive_axes(job.result.funscript, job.result.plans, job.opts)
     if job.axis_manual:
-        axes = {a: job.axis_manual.get(a, axes.get(a)) for a in multiaxis.AXIS_IDS[1:] if a in axes or a in job.axis_manual}
+        axes = {a: fs for a in multiaxis.AXIS_IDS[1:]
+                if a in axes or a in job.axis_manual if (fs := job.axis_manual.get(a, axes.get(a))) is not None}
     return axes
 
 
@@ -1130,11 +1132,11 @@ class EditSession:
 
     @property
     def script(self) -> Funscript:
-        return self.job.result.funscript if self.source == "gen" else self.job.script
+        return self.job.result.funscript if isinstance(self.job, Job) else self.job.script
 
     @property
     def axes(self) -> dict[str, Funscript]:
-        return job_axes(self.job) if self.source == "gen" else self.job.axes
+        return job_axes(self.job) if isinstance(self.job, Job) else self.job.axes
 
     @property
     def reference(self) -> Funscript | None:
@@ -1142,17 +1144,17 @@ class EditSession:
 
     @property
     def can_rescene(self) -> bool:
-        return self.source == "files" and self.job.diffs is not None
+        return isinstance(self.job, PreviewJob) and self.job.diffs is not None
 
     @property
     def script_name(self) -> str:
-        return self.job.out_path.name if self.source == "gen" else f"{self.job.name}.funscript"
+        return self.job.out_path.name if isinstance(self.job, Job) else f"{self.job.name}.funscript"
 
     @property
     def flip_range(self) -> tuple[int, int]:
         """The positions a flipped scene is mirrored within: the settings' range for a job, the loaded script's own
         lowest and highest (fixed at load, so a flip undoes exactly) for files."""
-        if self.source == "gen":
+        if isinstance(self.job, Job):
             sig = self.job.opts.signal
             return int(sig.pos_low), int(sig.pos_high)
         return self.job.lo, self.job.hi
@@ -1162,9 +1164,10 @@ class EditSession:
 
     def scene_info(self) -> dict[int, dict[str, str]]:
         """Per scene number, what the player's scene panel tells about it (label -> text)."""
-        if self.source == "gen":
+        if isinstance(self.job, Job):
             return job_scene_info(self.job)
         job = self.job
+        assert isinstance(job, PreviewJob)
         info = {}
         for k, (t0, t1) in enumerate(zip(job.starts, job.ends)):
             n = sum(1 for a in job.script.actions if t0 <= a.at < t1)
@@ -1189,7 +1192,7 @@ class EditSession:
         ed = edits if isinstance(edits, AxisEdits) else parse_axis_edits(edits)
         if not ed:
             return None
-        if self.source == "gen":
+        if isinstance(self.job, Job):
             n = apply_edits(self.job, ed)
             self.rebuild = bool(ed.flips or ed.main is not None or ed.relink)
         else:
@@ -1199,10 +1202,11 @@ class EditSession:
 
     def flip(self, k: int) -> None:
         """Flip scene `k` as a whole, as the player's 反轉此鏡頭 does (the scene's start to the next one's)."""
-        if self.source == "gen":
+        if isinstance(self.job, Job):
             flip_job_scene(self.job, k)
         else:
             job = self.job
+            assert isinstance(job, PreviewJob)
             end = job.ends[k] if k < len(job.ends) else float("inf")
             job.script = mirror_span(job.script, job.starts[k], end, job.lo, job.hi)  # the other axes stay as they are
             job.flipped ^= {k}
@@ -1210,7 +1214,7 @@ class EditSession:
     def write(self) -> tuple[list[str], list[str] | None]:
         """Write the script and its axes (with axes, the file holding all of them too) to the output: (the main file and
         the axis files, the merged file or None)."""
-        if self.source == "gen":
+        if isinstance(self.job, Job):
             written, _ = save_job(self.job)
             self.job.revision += 1
         else:
@@ -1221,7 +1225,7 @@ class EditSession:
     def player(self, t_ms: float = 0.0, play: bool = False) -> str:
         """The 編輯 tab's player (editable), resuming at `t_ms`."""
         job = self.job
-        if self.source == "gen":
+        if isinstance(job, Job):
             from funscript_gen.report import possibly_inverted, unsure_scenes
 
             return preview(job.video, self.script, job.reference, job.scene_list(), t_ms, play,
@@ -1229,6 +1233,7 @@ class EditSession:
                            unsure=unsure_scenes(job.result), manual_axes=set(job.axis_manual), opts=job.opts,
                            auto=True, editable=True, scene_info=self.scene_info(), flip_range=self.flip_range,
                            rest_spans=rest_spans(job.result.plans))
+        assert isinstance(job, PreviewJob)
         return preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes,
                        editable=True, scene_info=self.scene_info(), flip_range=self.flip_range,
                        can_rescene=self.can_rescene)
@@ -1280,7 +1285,7 @@ def apply_edits(job: Job, edits: str | AxisEdits | None) -> int | None:
     for k, plan in plans.items():
         toggle_flip(plan)
         job.manual ^= {k}
-    if hand:
+    if hand and ed.main is not None:
         script = hand_edited(job.result.funscript, ed.main)
         _note_flips(script, job)
         job.result.funscript = script
@@ -1345,7 +1350,8 @@ def edit_view(session: EditSession | None, msg: str = "", t_ms: float = 0.0, pla
         values = dict(player=session.player(t_ms, play), session=session, out=gr.update(), merged=gr.update(),
                       msg=msg, head=edit_head(session), files=gr.update(visible=True),
                       rescene=gr.update(visible=session.can_rescene), load=gr.update(open=False),
-                      threshold=gr.update(value=session.job.threshold) if session.can_rescene else gr.update())
+                      threshold=gr.update(value=session.job.threshold)
+                      if session.can_rescene and isinstance(session.job, PreviewJob) else gr.update())
     values.update(changes)
     return tuple(values[k] for k in EDIT_VIEW)
 
@@ -1360,7 +1366,7 @@ def edit_autosave(session: EditSession | None, t_ms: float = -1.0, play: bool = 
     """Before the tab's source changes: write what is edited and not saved yet. Returns (output files, merged file,
     message); nothing is changed when there is nothing to save."""
     n = session.apply(edits) if session is not None else None
-    if n is None:
+    if session is None or n is None:
         return gr.update(), gr.update(), gr.update()
     out, merged = session.write()
     return out, merged, t("web.edit.autosaved", n=n)
@@ -1475,6 +1481,7 @@ def edit_rescene(session: EditSession | None, threshold: float, t_ms: float, pla
     if not session.can_rescene:
         return edit_same(msg=t("web.pv.no_scenes_hint"))
     job = session.job
+    assert isinstance(job, PreviewJob)  # can_rescene is only true for loaded files
     saved = session.apply(edits) is not None
     job.split(float(threshold))
     msg = preview_summary(job) + (t("web.pv.saved_first") if saved else "")
@@ -1642,7 +1649,7 @@ def run(video_path, local_path, reference_file, previous, *values, progress=None
     return (*job_outputs(job), job, gr.update())
 
 
-run.__signature__ = inspect.Signature(
+run.__signature__ = inspect.Signature(  # type: ignore[attr-defined]  # Gradio reads the parameters from it
     [inspect.Parameter(n, inspect.Parameter.POSITIONAL_OR_KEYWORD)
      for n in ("video_path", "local_path", "reference_file", "previous", *FORM_NAMES)]
     + [inspect.Parameter("progress", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=gr.Progress())])
@@ -1746,7 +1753,7 @@ def run_batch_ui(files, local_paths, *values, progress=None):
     yield outputs()
 
 
-run_batch_ui.__signature__ = inspect.Signature(
+run_batch_ui.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
     [inspect.Parameter(n, inspect.Parameter.POSITIONAL_OR_KEYWORD) for n in ("files", "local_paths", *FORM_NAMES)]
     + [inspect.Parameter("progress", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=gr.Progress())])
 

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
@@ -26,6 +26,10 @@ from funscript_gen.tracking.metrics import Roi, assign_pairs, to_signal
 from funscript_gen.tracking.pose import PoseFrame, PoseTracker
 from funscript_gen.video.decoder import iter_frames, pieces
 from funscript_gen.video.scenes import Scene, detect_scenes
+
+if TYPE_CHECKING:  # annotations only
+    from funscript_gen.ai.prompts import BBoxFormat, FocusAnalysis, RangeAnalysis, SceneAnalysis
+    from funscript_gen.config import Settings
 
 Mode = Literal["auto", "flow", "pose"]
 # Pieces (FLOW_PIECE_S of a scene) whose optical flow may be computed ahead of the AI analysis (about 8 KB per
@@ -62,7 +66,7 @@ class PipelineOptions:
     # interacting with it, and may give the shaft direction, which then sets the stroke sign); each frame uses the
     # genital region where the penis is identifiable and not occluded, the general region elsewhere. Optical flow.
     focus: Focus = "general"
-    ai_settings: object | None = None  # config.Settings; None reads .env
+    ai_settings: Settings | None = None  # None reads .env
     # General focus: show the VLM numbered candidate regions (its own box, each person, both, the whole
     # frame, a 3x3 grid) and use its pick when that region's signal is at least as periodic as the
     # original one (+ margin). Validation: mean F1 0.874 -> 0.890, no clip lower.
@@ -182,7 +186,7 @@ class ScenePlan:
     axis: str = "auto"
     ref_a: str = "hip"
     ref_b: str = "hip"
-    analysis: object | None = None  # SceneAnalysis or HybridAnalysis
+    analysis: SceneAnalysis | HybridAnalysis | None = None
     error: str | None = None
     signal: ProcessedSignal | None = None
     direction: tuple[float, float] | None = None  # stroke direction in image pixels (shaft base -> tip)
@@ -203,7 +207,7 @@ class ScenePlan:
     contact_penis: Roi | None = None
     range_max: int | None = None  # stroke range: highest output position for this scene (None = no cap)
     range_min: int | None = None  # stroke range: lowest output position for this scene (None = no floor)
-    range_analysis: object | None = None  # RangeAnalysis
+    range_analysis: RangeAnalysis | None = None
     # chunk sign alignment ("auto" flow without a direction): the component's pattern and sign margin
     # (see FlowTracker.component), and the integrated position the signal came from
     sign_pattern: np.ndarray | None = None
@@ -239,8 +243,8 @@ class ScenePlan:
 
 @dataclass
 class HybridAnalysis:
-    general: object | None  # SceneAnalysis
-    focus: object | None  # FocusAnalysis
+    general: SceneAnalysis | None
+    focus: FocusAnalysis | None
 
     def model_dump(self, mode: str = "python") -> dict:
         dump = lambda a: a.model_dump(mode=mode) if a is not None else None  # noqa: E731
@@ -397,7 +401,7 @@ def _run_all(workers: int, fn: Callable, items: list, tick: Callable[[], None] |
 
 def _analyze_scenes(
     scenes: list[Scene], workers: int, focus: Focus = "general", settings=None, tick: Callable[[], None] | None = None,
-) -> list[tuple[object | None, str | None]]:
+) -> list[tuple[SceneAnalysis | HybridAnalysis | None, str | None]]:
     from funscript_gen.ai.base import LabeledImage, ProviderError
     from funscript_gen.ai.prompts import FOCUS_PROMPT, SCENE_PROMPT, FocusAnalysis, SceneAnalysis
     from funscript_gen.config import make_provider
@@ -422,14 +426,14 @@ def _analyze_scenes(
     return _run_all(workers, one, scenes, tick)
 
 
-def _subject_boxes(plan: ScenePlan, analysis, fmt: str) -> list[Roi]:
+def _subject_boxes(plan: ScenePlan, analysis, fmt: BBoxFormat) -> list[Roi]:
     from funscript_gen.ai.prompts import bbox_to_unit
 
     h, w = plan.scene.keyframes[0].image.shape[:2]
     return [bbox_to_unit(s.bbox, fmt, w, h) for s in analysis.subjects]
 
 
-def _pick_regions(plans: list[ScenePlan], workers: int, settings, fmt: str, tick: Callable[[], None] | None = None) -> None:
+def _pick_regions(plans: list[ScenePlan], workers: int, settings, fmt: BBoxFormat, tick: Callable[[], None] | None = None) -> None:
     """Ask the VLM which candidate region holds the contact point; sets `pick_name` / `pick_roi`."""
     from funscript_gen.ai.base import LabeledImage, ProviderError
     from funscript_gen.ai.prompts import REGION_PROMPT, RegionPick
@@ -457,7 +461,7 @@ def _pick_regions(plans: list[ScenePlan], workers: int, settings, fmt: str, tick
     _run_all(workers, one, plans, tick)
 
 
-def _pick_contacts(plans: list[ScenePlan], workers: int, settings, fmt: str, min_prob: float) -> None:
+def _pick_contacts(plans: list[ScenePlan], workers: int, settings, fmt: BBoxFormat, min_prob: float) -> None:
     """Ask for the probability of each contact part of the genital analysis; where the hand and the mouth are the top
     two (the second at least `min_prob`), ask for both boxes (`contact_rois`) and the penis's (`contact_penis`): _scene_source keeps the part that
     moves more, together with the penis."""
@@ -474,7 +478,7 @@ def _pick_contacts(plans: list[ScenePlan], workers: int, settings, fmt: str, min
         keyframes = plan.scene.keyframes
         images = [LabeledImage(f.image, f"Frame {i + 1} (t={f.t_ms / 1000:.2f}s):") for i, f in enumerate(keyframes)]
         try:
-            probs = provider.choice_probs(images, FOCUS_PROMPT, FocusAnalysis, plan.analysis.focus, "contact_part")
+            probs = provider.choice_probs(images, FOCUS_PROMPT, FocusAnalysis, cast(HybridAnalysis, plan.analysis).focus, "contact_part")
         except ProviderError as e:
             note(plan, tr("pipe.contact_probs_failed", e=e))
             return
@@ -499,7 +503,7 @@ def _pick_contacts(plans: list[ScenePlan], workers: int, settings, fmt: str, min
 
 def _detect_ranges(
     scenes: list[Scene], workers: int, settings, tick: Callable[[], None] | None = None,
-) -> list[tuple[object | None, str | None]]:
+) -> list[tuple[RangeAnalysis | None, str | None]]:
     """Per scene the AI's RangeAnalysis (or None) and the error, if the call failed."""
     from funscript_gen.ai.base import LabeledImage, ProviderError
     from funscript_gen.ai.prompts import RANGE_PROMPT, RangeAnalysis
@@ -550,7 +554,7 @@ def clip_range(actions: list[Action], plans: list[ScenePlan], pos_low: int, pos_
     return out
 
 
-def _apply_general(plan: ScenePlan, analysis, fmt: str) -> None:
+def _apply_general(plan: ScenePlan, analysis, fmt: BBoxFormat) -> None:
     from funscript_gen.ai.prompts import bbox_to_unit
 
     h, w = plan.scene.keyframes[0].image.shape[:2]
@@ -564,7 +568,7 @@ def _apply_general(plan: ScenePlan, analysis, fmt: str) -> None:
     plan.ref_a, plan.ref_b = analysis.ref_a, analysis.ref_b
 
 
-def _apply_focus(plan: ScenePlan, analysis, fmt: str) -> None:
+def _apply_focus(plan: ScenePlan, analysis, fmt: BBoxFormat) -> None:
     """The genital half of a hybrid analysis: its region, shaft direction and notes."""
     from funscript_gen.ai.prompts import bbox_to_unit, pad_roi, point_to_unit
 
@@ -586,7 +590,7 @@ def _apply_focus(plan: ScenePlan, analysis, fmt: str) -> None:
                 plan.shaft = (float(bx), float(by), float(tx), float(ty))
 
 
-def _apply_hybrid(plan: ScenePlan, analysis: HybridAnalysis, fmt: str) -> None:
+def _apply_hybrid(plan: ScenePlan, analysis: HybridAnalysis, fmt: BBoxFormat) -> None:
     if analysis.general is not None:
         _apply_general(plan, analysis.general, fmt)
     plan.alt_roi, plan.roi = plan.roi, None
@@ -627,8 +631,8 @@ def plan_scenes(scenes: list[Scene], opts: PipelineOptions, progress: Callable[[
     from funscript_gen.ai.prompts import default_bbox_format
     from funscript_gen.config import Settings
 
-    analyses: list[tuple[object | None, str | None]] = [(None, None)] * len(scenes)
-    fmt = "rel1000"
+    analyses: list[tuple[SceneAnalysis | HybridAnalysis | None, str | None]] = [(None, None)] * len(scenes)
+    fmt: BBoxFormat = "rel1000"
     # AI calls per scene: the analysis, the stroke range, the region pick (an estimate: skipped scenes need fewer)
     steps = 1 + opts.stroke_range + (opts.region_pick and opts.focus == "general" and not opts.roi)
     calls = 0
@@ -646,7 +650,7 @@ def plan_scenes(scenes: list[Scene], opts: PipelineOptions, progress: Callable[[
 
     if opts.use_ai and scenes:
         settings = opts.ai_settings or Settings()
-        fmt = settings.vllm_bbox_format or default_bbox_format(settings.vllm_model)
+        fmt = cast(BBoxFormat, settings.vllm_bbox_format) if settings.vllm_bbox_format else default_bbox_format(settings.vllm_model)
         analyses = _analyze_scenes(scenes, _ai_workers(opts), opts.focus, settings, tick)
 
     plans: list[ScenePlan] = []
@@ -773,10 +777,11 @@ def _pick_contact_region(plan: ScenePlan, flow: FlowTracker, opts: PipelineOptio
     """The genital region becomes the contact box (hand or mouth) whose own motion is larger, joined with the penis's
     box: either part's box alone lost the penis and scored lower where the two moved about as much (A01)."""
     fps = sample_rate(np.array(flow.t_ms), opts.fps)
+    rois = plan.contact_rois or {}
     sizes = {part: motion_size(integrate(flow.component(plan.direction, roi=roi)[0], fps=fps))
-             for part, roi in plan.contact_rois.items()}
-    part = max(sizes, key=sizes.get)
-    boxes = [plan.contact_rois[part]] + ([plan.contact_penis] if plan.contact_penis is not None else [])
+             for part, roi in rois.items()}
+    part = max(sizes, key=lambda p: sizes[p])
+    boxes = [rois[part]] + ([plan.contact_penis] if plan.contact_penis is not None else [])
     plan.roi = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
     what = tr("sep.list").join(f"{p} {s:.1f} px" for p, s in sizes.items())
     plan.base_note = plan.note = tr("sep.note").join(filter(None, [plan.note, tr("pipe.contact_switch", part=part, what=what)]))
@@ -784,6 +789,7 @@ def _pick_contact_region(plan: ScenePlan, flow: FlowTracker, opts: PipelineOptio
 
 def _source_signal(plan: ScenePlan, opts: PipelineOptions) -> ProcessedSignal:
     """The scene's signal from its source, after the region pick's check."""
+    assert plan.source is not None
     t, x = plan.source
     if plan.mode != "flow":
         return analyze(t, x, replace(opts.signal, rhythm_filter=False))
@@ -806,6 +812,7 @@ def _apply_pick(plan: ScenePlan, sig: ProcessedSignal, opts: PipelineOptions, p)
     The VLM alone replaces good regions too often (validation: 8 scenes worse, 6 better); a region
     with the right content has at least as clear a rhythm.
     """
+    assert plan.pick_source is not None
     t, x = plan.pick_source
     alt = analyze(t, x, p)
     rhythm = lambda s: periodicity(s.smooth, p.fps, 0.15, 2.0)[1]  # noqa: E731
@@ -961,7 +968,7 @@ def collect_parts(plans: list[ScenePlan], video: Path, opts: PipelineOptions, de
     if own:
         scan = PartScan([p.scene for p in todo], video, opts, detector)
     try:
-        if not todo:
+        if not todo or scan is None:
             return None, None
         if scan.error is not None:
             return None, scan.error
@@ -974,7 +981,7 @@ def collect_parts(plans: list[ScenePlan], video: Path, opts: PipelineOptions, de
             if tick:
                 tick((k + 1) / len(todo))
     finally:
-        if own:
+        if own and scan is not None:
             scan.close()
     return scan.device, None
 
@@ -1282,7 +1289,7 @@ def render_signals(analysis: VideoAnalysis, opts: PipelineOptions) -> list[Scene
     pick's check) and the long shots' chunks aligned; no direction check yet."""
     if opts.part_sign and not analysis.key.get("part_sign"):
         raise ValueError("the part check needs an analysis made with it (part_sign)")
-    plans = [replace(p, note=p.base_note, **{k: (list(v) if isinstance(v, list) else v) for k, v in _RENDER_FIELDS.items()})
+    plans = [replace(p, note=p.base_note, **cast(dict[str, Any], {k: (list(v) if isinstance(v, list) else v) for k, v in _RENDER_FIELDS.items()}))
              for p in analysis.plans]
     apply_ranges(plans, opts)
     for plan in plans:

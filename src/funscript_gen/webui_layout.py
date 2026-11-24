@@ -182,7 +182,7 @@ def _control(o, min_width: int | None = None):
     from funscript_gen.webui import (
         ui,
     )
-    kw = {"label": Late(lambda: o.label)} | ({"info": Late(lambda: o.info)} if o.info else {})
+    kw: dict = {"label": Late(lambda: o.label)} | ({"info": Late(lambda: o.info)} if o.info else {})
     if min_width:  # a control in a row wraps below its neighbour instead of squeezing its label into one letter per line
         kw["min_width"] = min_width
     if o.kind == "bool":
@@ -214,7 +214,8 @@ def settings_form(after: dict | None = None, groups=None) -> tuple[dict, list]:
     form, toggles = {}, []
     for group in groups or [g for g in GROUPS if g not in SETTINGS_TAB_GROUPS]:
         members = [o for o in UI_OPTIONS if o.group == group]
-        with ui(gr.Accordion, label=Late(lambda group=group: group_title(group)), open=group in OPEN_GROUPS):
+        with ui(gr.Accordion, label=Late(lambda group=group: group_title(group)),  # type: ignore[misc]
+                open=group in OPEN_GROUPS):
             k = 0
             while k < len(members):
                 o = members[k]
@@ -368,6 +369,7 @@ def build() -> gr.Blocks:
                                                min_width=0)
                     edit_msg = gr.Markdown("", elem_id="edit-msg", container=False, min_width=0)
                     with gr.Row(visible=False, elem_classes=["fg-edit-thr"]) as pv_rescene_row:
+                        assert BY_NAME["scene_threshold"].slider is not None
                         lo, hi, step = BY_NAME["scene_threshold"].slider
                         pv_threshold = ui(gr.Slider, lo, hi, value=BY_NAME["scene_threshold"].default, step=step,
                                           label=L("web.edit.sensitivity"), elem_classes=["fg-thr"])

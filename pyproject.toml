@@ -83,7 +83,8 @@ packages = ["src/funscript_gen"]
 [tool.mypy]
 files = ["src/funscript_gen/options.py", "src/funscript_gen/evaluate.py", "src/funscript_gen/signal",
          "src/funscript_gen/export", "src/funscript_gen/cache.py", "src/funscript_gen/direction.py",
-         "src/funscript_gen/roll.py", "src/funscript_gen/decidable.py", "src/funscript_gen/axes.py"]
+         "src/funscript_gen/roll.py", "src/funscript_gen/decidable.py", "src/funscript_gen/axes.py",
+         "src/funscript_gen/pipeline.py", "src/funscript_gen/webui.py", "src/funscript_gen/webui_layout.py"]
 ignore_missing_imports = true
 follow_imports = "silent"
 
