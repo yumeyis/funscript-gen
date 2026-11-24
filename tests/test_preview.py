@@ -265,7 +265,7 @@ def test_the_reading_player_has_none_of_the_editing_controls():
     doc = player_html("/media/abc", fs, scene_list=[(0.0, 0, False), (1000.0, 1, False)], checks=[1], editable=False)
     assert _data(doc)["editable"] is False and '<body class="view">' in doc and '<aside id="side">' not in doc
     for ident in ("editon", "undo", "redo", "save", "flipscene", "mirror", "scaleup", "scaledown", "topval", "settop",
-                  "botval", "setbot", "follow", "neutral", "fillmain", "relink", "scenelist", "help", "iscale"):
+                  "botval", "setbot", "follow", "neutral", "fillmain", "copyspan", "pastespan", "relink", "scenelist", "help", "iscale"):
         assert f'id="{ident}"' not in doc
     for ident in ("prevscene", "nextscene", "nextcheck", "slower", "faster", "irate", "iscene", "timeline", "overview", "roion"):
         assert f'id="{ident}"' in doc  # playing, jumping between scenes, speed, the overlay stay
@@ -372,7 +372,7 @@ def test_the_player_data_for_editing_other_axes():
     assert data["axis_auto"] is True and data["auto_axes"] == ["R2", "L1"]
     assert [c["id"] for c in data["catalog"]] == ["L1", "L2", "R0", "R1", "R2", "V0", "V1", "A0", "A1", "A2"]
     assert data["axis_follow"]["R2"] == {"gain": 0.7, "follow": "same"} and data["axis_follow"]["R1"] == {"gain": 0.5, "follow": "opposite"}
-    for ident in ("axissel", "axistools", "follow", "neutral", "fillmain", "relink"):
+    for ident in ("axissel", "axistools", "follow", "neutral", "fillmain", "copyspan", "pastespan", "relink"):
         assert f'id="{ident}"' in doc
     assert 'id="axissel"' in player_html("/media/abc", fs, axes={"R2": fs}, editable=False)  # choosing what to view stays
     help_box = re.search(r'<div id="help">(.*?)</div>', doc, re.S).group(1)

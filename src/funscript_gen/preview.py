@@ -52,6 +52,8 @@ _SIDE = r"""<aside id="side">
       <button class="small" id="follow" title="@@preview.follow_title@@">@@preview.follow@@</button>
       <button class="small" id="neutral" title="@@preview.neutral_title@@">@@preview.neutral@@</button>
       <button class="small" id="fillmain" title="@@preview.fillmain_title@@">@@preview.fillmain@@</button>
+      <button class="small" id="copyspan" title="@@preview.copyspan_title@@">@@preview.copyspan@@</button>
+      <button class="small" id="pastespan" title="@@preview.pastespan_title@@" disabled>@@preview.pastespan@@</button>
       <button class="small" id="relink" title="@@preview.relink_title@@" style="display:none">@@preview.relink@@</button>
     </div>
     <div class="row">
@@ -1052,6 +1054,22 @@ function fillMain() {
   acts.splice(0, acts.length, ...[...acts, ...add].sort((a, b) => a.at - b.at));
   edited();
 }
+// Copy and paste between axes: the points of the current axis in the span (any axis, the main one too) are kept, and
+// pasting puts them on another axis over the same span of time, replacing that axis's points there.
+let clip = null;
+function copySpan() {
+  const r = timeRange(), pts = acts.filter(a => inRange(r, a)).map(a => ({ at: a.at, pos: a.pos }));
+  if (!pts.length) return;
+  clip = { from: curId, r, pts };
+  $("pastespan").disabled = false;
+}
+function pasteSpan() {
+  if (!clip || curId === MAIN) return;
+  setEditing(true); snapshot();
+  const keep = acts.filter(a => !inRange(clip.r, a));
+  acts.splice(0, acts.length, ...[...keep, ...clip.pts.map(a => ({ at: a.at, pos: a.pos }))].sort((a, b) => a.at - b.at));
+  selected.clear(); edited();
+}
 // Back to the automatic axis (the 產生 tab): the hand-made one is dropped when the script is saved.
 function relinkAxis() {
   const a = curAxis();
@@ -1173,6 +1191,9 @@ document.addEventListener("keydown", e => {
   if (saveKeys(e)) { e.preventDefault(); return; }
   if (e.key === "e" || e.key === "E") { if (EDITABLE && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setEditing(!editing); } return; }
   if (editing && editKey(e)) { e.preventDefault(); return; }
+  if (multi && EDITABLE && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "c" || e.key === "v")) {
+    e.preventDefault(); if (e.key === "c") copySpan(); else pasteSpan(); return;
+  }
   if (multi && !e.ctrlKey && !e.metaKey && !e.altKey) {  // 1-9: the axes in order; F, C and G: the tools for other axes
     if (/^[1-9]$/.test(e.key)) { e.preventDefault(); if (axisInfo[+e.key - 1]) switchAxis(axisInfo[+e.key - 1].id); return; }
     if (EDITABLE && (e.key === "f" || e.key === "F")) { e.preventDefault(); followStroke(); return; }
@@ -1199,7 +1220,7 @@ document.addEventListener("keydown", e => {
 });
 for (const [id, f] of [["scaledown", () => scaleScene(false)], ["scaleup", () => scaleScene(true)],
                        ["prevscene", () => jumpScene(false)], ["nextscene", () => jumpScene(true)],
-                       ["mirror", mirrorScene], ["follow", followStroke], ["neutral", neutralize], ["fillmain", fillMain], ["relink", relinkAxis],
+                       ["mirror", mirrorScene], ["follow", followStroke], ["neutral", neutralize], ["fillmain", fillMain], ["copyspan", copySpan], ["pastespan", pasteSpan], ["relink", relinkAxis],
                        ["flipscene", () => flipScene()], ["undo", undoStep], ["redo", redoStep], ["save", saveEdits],
                        ["settop", () => levelScene(true)], ["setbot", () => levelScene(false)],
                        ["slower", () => stepRate(false)], ["faster", () => stepRate(true)]]) {
