@@ -877,7 +877,7 @@ def test_uploaded_videos_are_cleaned_up_by_gradio():
     assert UPLOAD_CLEANUP[1] >= 86400  # not while a job on the upload is still running
 
 
-# --- editing the other axes of a multi-axis script (docs/design-multiaxis-editing.md) ---------------------------------
+# --- editing the other axes of a multi-axis script (docs/archive/design-multiaxis-editing.md) ---------------------------------
 
 
 def test_parse_axis_edits_reads_the_axes_the_relinks_and_the_old_format():
