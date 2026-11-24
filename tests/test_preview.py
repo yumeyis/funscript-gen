@@ -265,7 +265,7 @@ def test_the_reading_player_has_none_of_the_editing_controls():
     doc = player_html("/media/abc", fs, scene_list=[(0.0, 0, False), (1000.0, 1, False)], checks=[1], editable=False)
     assert _data(doc)["editable"] is False and '<body class="view">' in doc and '<aside id="side">' not in doc
     for ident in ("editon", "undo", "redo", "save", "flipscene", "mirror", "scaleup", "scaledown", "topval", "settop",
-                  "botval", "setbot", "follow", "neutral", "fillmain", "copyspan", "pastespan", "relink", "scenelist", "help", "iscale"):
+                  "botval", "setbot", "follow", "neutral", "fillmain", "copyspan", "pastespan", "linkaxes", "relink", "scenelist", "help", "iscale"):
         assert f'id="{ident}"' not in doc
     for ident in ("prevscene", "nextscene", "nextcheck", "slower", "faster", "irate", "iscene", "timeline", "overview", "roion"):
         assert f'id="{ident}"' in doc  # playing, jumping between scenes, speed, the overlay stay
@@ -372,7 +372,7 @@ def test_the_player_data_for_editing_other_axes():
     assert data["axis_auto"] is True and data["auto_axes"] == ["R2", "L1"]
     assert [c["id"] for c in data["catalog"]] == ["L1", "L2", "R0", "R1", "R2", "V0", "V1", "A0", "A1", "A2"]
     assert data["axis_follow"]["R2"] == {"gain": 0.7, "follow": "same"} and data["axis_follow"]["R1"] == {"gain": 0.5, "follow": "opposite"}
-    for ident in ("axissel", "axistools", "follow", "neutral", "fillmain", "copyspan", "pastespan", "relink"):
+    for ident in ("axissel", "axistools", "follow", "neutral", "fillmain", "copyspan", "pastespan", "linkaxes", "relink"):
         assert f'id="{ident}"' in doc
     assert 'id="axissel"' in player_html("/media/abc", fs, axes={"R2": fs}, editable=False)  # choosing what to view stays
     help_box = re.search(r'<div id="help">(.*?)</div>', doc, re.S).group(1)
@@ -403,7 +403,8 @@ def test_follow_the_stroke_is_the_formula_of_axes_coupled():
 def test_follow_and_neutral_replace_the_actions_of_the_span_in_the_current_axis():
     doc = player_html("/media/abc", Funscript([Action(0, 0)]))
     fns = "".join(re.search(rf"function {f}\(.*?\n}}\n", doc, re.S).group(0)
-                  for f in ("timeRange", "followOf", "followed", "followStroke", "neutralize"))
+                  for f in ("timeRange", "followOf", "followed", "followStroke", "neutralize", "toolAxes", "onAxes"))
+    fns += re.search(r"const setActions = .*?\n", doc).group(0)
     fns += re.search(r"const inRange = .*?\n", doc).group(0)
     script = f"""
     const DATA = {{axis_follow: {{R2: {{gain: 0.5, follow: "opposite"}}}}}};
@@ -413,6 +414,9 @@ def test_follow_and_neutral_replace_the_actions_of_the_span_in_the_current_axis(
     const sceneAt = t => sceneList.filter(s => s.at <= t).pop(), sceneEnd = s => s.at === 0 ? 3000 : 6000, duration = () => 6000;
     const setEditing = on => {{ editing = on; }}, snapshot = () => {{ snaps++; }}, edited = () => {{ edits++; }};
     let acts = [{{at: 0, pos: 50}}, {{at: 3200, pos: 60}}, {{at: 4400, pos: 30}}, {{at: 5900, pos: 50}}];
+    const axisInfo = [{{id: "L0", get actions() {{return L0;}}}}, {{id: "R2", get actions() {{return acts;}}}}];
+    const curAxis = () => axisInfo.find(a => a.id === curId), stateOf = id => ({{id}}), pushUndo = () => {{ snaps++; }};
+    const linkOn = () => false;
     {fns}
     const out = [];
     followStroke();  // the scene playing: 3000..6000, the L0 actions at 3000, 4000, 5000
@@ -435,12 +439,13 @@ def test_follow_and_neutral_replace_the_actions_of_the_span_in_the_current_axis(
     assert out[3:] == [True, 3, 3, True, 0]
 
 
-def _node_player_script(body: str, fns=("posAt", "snapTime", "dragDt", "addAction", "timeRange", "fillMain")) -> list:
+def _node_player_script(body: str, fns=("posAt", "snapTime", "dragDt", "addAction", "timeRange", "fillMain", "toolAxes", "onAxes")) -> list:
     """Run `body` in node with the player's own snapping and filling functions over a stroke at 1000, 2000, 3000 and
     4000 ms (L0) and an axis R2 that is a flat run of 50 between 0 and 5000; returns what it logs as JSON."""
     doc = player_html("/media/abc", Funscript([Action(0, 0)]))
     src = "".join(re.search(rf"function {f}\(.*?\n}}\n", doc, re.S).group(0) for f in fns)
     src += re.search(r"const snapping = .*?\n", doc).group(0) + re.search(r"const inRange = .*?\n", doc).group(0)
+    src += re.search(r"const setActions = .*?\n", doc).group(0)
     script = f"""
     const MAIN = "L0";
     let L0 = [1000, 2000, 3000, 4000].map((at, k) => ({{at, pos: k % 2 ? 100 : 0}}));
@@ -451,6 +456,9 @@ def _node_player_script(body: str, fns=("posAt", "snapTime", "dragDt", "addActio
     const select = (...as) => {{ selected = new Set(as.filter(Boolean)); }};
     let acts = [{{at: 0, pos: 50}}, {{at: 5000, pos: 50}}];
     const at = () => JSON.stringify(acts.map(a => [a.at, a.pos]));
+    const axisInfo = [{{id: "L0", get actions() {{return L0;}}}}, {{id: "R2", get actions() {{return acts;}}}}];
+    const curAxis = () => axisInfo.find(a => a.id === curId), stateOf = id => ({{id}}), pushUndo = () => {{ snaps++; }};
+    const linkOn = () => false;
     {src}
     {body}
     """
@@ -543,3 +551,27 @@ def test_edit_player_has_splitters_for_timeline_height_and_side_width():
 def test_player_has_a_compact_key_bar_for_editing():
     doc = player_html("/media/abc", Funscript([Action(0, 0)]))
     assert 'class="editkeys"' in doc and "body.editing .editkeys" in doc
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize("follow,gain", [("opposite", 0.5), ("same", 0.35)])
+def test_the_player_derives_the_pitch_and_surge_as_the_server_does(follow, gain):
+    from funscript_gen.axes import coupled, simplify
+
+    rng = np.random.default_rng(3)
+    stroke = [Action(i * 120, int(rng.choice([10, 10, 10, 85, 85, 40]))) for i in range(60)]
+    rest = [(1000, 2000)]
+    lo, hi = 10, 85
+    doc = player_html("/media/abc", Funscript([Action(0, 0)]))
+    fns = "".join(re.search(rf"function {f}\(.*?\n}}\n", doc, re.S).group(0) for f in ("followOf", "derivedActions"))
+    script = f"""
+    const DATA = {{axis_follow: {{R2: {{gain: {gain}, follow: "{follow}"}}}}, flip_lo: {lo}, flip_hi: {hi}, rest: {json.dumps(rest)}}};
+    const L0 = {json.dumps([[a.at, a.pos] for a in stroke])}.map(([at, pos]) => ({{at, pos}}));
+    {fns}
+    console.log(JSON.stringify(derivedActions("R2").map(p => [p.at, p.pos])));
+    """
+    got = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    want = [[a.at, a.pos] for a in simplify(coupled(stroke, gain, follow, lo, hi, rest))]
+    # the server rounds half to even, the player half up: a point may differ by one
+    assert [g[0] for g in got] == [w[0] for w in want]
+    assert max(abs(g[1] - w[1]) for g, w in zip(got, want)) <= 1

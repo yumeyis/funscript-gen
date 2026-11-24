@@ -49,6 +49,7 @@ _SIDE = r"""<aside id="side">
       __AXISBOX__
     </div>
     <div class="row" id="axistools" style="display:none">
+      <label title="@@preview.link_title@@"><input type="checkbox" id="linkaxes"> @@preview.link@@</label>
       <button class="small" id="follow" title="@@preview.follow_title@@">@@preview.follow@@</button>
       <button class="small" id="neutral" title="@@preview.neutral_title@@">@@preview.neutral@@</button>
       <button class="small" id="fillmain" title="@@preview.fillmain_title@@">@@preview.fillmain@@</button>
@@ -254,7 +255,7 @@ function T(key, p) { let s = I18N[key] || key; for (const k in p || {}) s = s.sp
 // The axes of the script: the main one (L0) and the others, in the order of DATA.catalog. One of them is the current
 // axis: its actions (`acts`) are in the timeline and the editing tools work on them; the others are strips.
 const L0 = DATA.actions, ref = DATA.reference, scenes = DATA.scenes, sceneList = DATA.scene_list;
-const MAIN = "L0", multi = DATA.axes.length > 0;
+const MAIN = "L0", multi = DATA.axes.length > 0 || EDITABLE;  // an editing player can always add axes
 const axisInfo = [{ id: MAIN, label: DATA.main_label.slice(MAIN.length + 1), actions: L0, manual: false }, ...DATA.axes];
 for (const a of axisInfo) a.orig = JSON.stringify(a.actions);  // to tell an axis that was edited from one that was edited back
 let acts = L0, curId = MAIN;  // acts: the current axis's action array, changed in place, never replaced
@@ -411,7 +412,7 @@ function axisStatus(a) {  // only where the axes are derived from the stroke (th
   if (!DATA.axis_auto || a.id === MAIN) return "";
   if (relinked.has(a.id)) return T("preview.js.relinked");
   if (a.manual || a.added || touched.has(a.id)) return T("preview.js.manual");
-  return T(touched.has(MAIN) ? "preview.js.auto_pending" : "preview.js.auto");
+  return T(touched.has(MAIN) && !LIVE.includes(a.id) ? "preview.js.auto_pending" : "preview.js.auto");
 }
 function drawAxes(t) {
   if (!stripAxes.length) return;
@@ -633,8 +634,33 @@ let editing = false, selected = new Set(), drag = null, band = null, pan = null,
 // than a flip, which the page needs to know when it saves (a flip alone is made again from the scenes there).
 const undo = [], redo = [], touched = new Set(), relinked = new Set(), editOn = $("editon");
 let handMain = false, steps = 0, savedSteps = 0;  // steps: the edits made; savedSteps: as saved
+// The 產生 tab's axes that follow the stroke (pitch, surge) are derived again here as the main axis changes, the way
+// axes.coupled and axes.simplify do (the page derives them again from the saved script, so this is what it will give,
+// up to a rounding of .5). The twist and the roll come from the scenes and wait for the save.
+const LIVE = ["R2", "L1"];
+function derivedActions(id) {
+  const { gain, follow } = followOf(id), lo = DATA.flip_lo, span = Math.max(DATA.flip_hi - lo, 1);
+  const out = L0.map(a => {
+    if (DATA.rest.some(([s, e]) => s <= a.at && a.at < e)) return { at: a.at, pos: 50 };
+    const n = (a.pos - lo) / span * 100, pos = follow === "opposite" ? 50 - gain * n : 50 + gain * (n - 50);
+    return { at: a.at, pos: Math.round(Math.min(100, Math.max(0, pos))) };
+  });
+  const keep = [];  // a run of equal positions keeps its first and last point
+  out.forEach((p, k) => { if (k === 0 || k === out.length - 1 || p.pos !== out[k - 1].pos || p.pos !== out[k + 1].pos) keep.push(p); });
+  return keep;
+}
+function rederive() {
+  if (!DATA.axis_auto) return;
+  for (const a of axisInfo) {
+    if (a.id === MAIN || !LIVE.includes(a.id) || !DATA.auto_axes.includes(a.id) || a.manual || a.added
+        || touched.has(a.id) || relinked.has(a.id)) continue;
+    a.actions.splice(0, a.actions.length, ...derivedActions(a.id));
+    a.orig = JSON.stringify(a.actions);  // derived, not edited
+  }
+}
 function edited(axis = curId, hand = true) {  // axis: the one that changed (null: none did, only a flag)
   dirty++; steps++; heat = null;
+  if (axis === MAIN) rederive();
   const a = axisInfo.find(x => x.id === axis);
   if (a) {  // an axis back to what it was when the player was made is not edited
     if (a.added || JSON.stringify(a.actions) !== a.orig) touched.add(a.id); else touched.delete(a.id);
@@ -843,6 +869,12 @@ function restoreState(u) {
 function stepHistory(from, to) {  // undo: (undo, redo), redo: (redo, undo)
   if (!from.length) return;
   const u = from.pop();
+  if (u.group) {  // one tool on several axes: every axis goes back
+    const live = u.group.filter(g => axisInfo.some(a => a.id === g.axis));
+    to.push({ group: live.map(g => stateOf(g.axis)) });
+    live.forEach(restoreState);
+    return;
+  }
   if (u.added) {  // an axis added by an edit: removed, or put back
     const info = axisInfo.find(a => a.id === u.axis);
     if (info) {
@@ -881,6 +913,7 @@ function saveKeys(e) {  // Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Ctrl+S: true when the 
 // The scene is remembered in flipSet; the page flips the scene itself when it saves.
 function flipScene(sc = sceneAt(video.currentTime * 1000)) {
   if (!EDITABLE || !sc) return;
+  if (curId !== MAIN) { flipAxisScene(sc); return; }
   const k = sceneList.indexOf(sc), t1 = k + 1 < sceneList.length ? sceneList[k + 1].at : Infinity;
   const inScene = L0.filter(a => a.at >= sc.at && a.at < t1);
   if (!inScene.length) { notice(T("preview.js.flip_empty")); return; }
@@ -1022,37 +1055,52 @@ function followed(id, a) {
   const { gain, follow } = followOf(id), n = a.pos;
   return Math.round(Math.min(100, Math.max(0, follow === "same" ? 50 + gain * (n - 50) : 50 - gain * n)));
 }
-// The actions of the current axis in the span become one per action of the stroke in it, following it.
+// The span tools work on the current axis, or on every other axis at once when "all axes" is on. One undo step covers
+// all the axes a tool changed.
+const linkOn = () => $("linkaxes").checked;
+function toolAxes() { return linkOn() ? axisInfo.filter(a => a.id !== MAIN) : [curAxis()].filter(a => a.id !== MAIN); }
+function onAxes(op) {  // op(actions, id) changes one axis's actions in place; nothing happens without a target
+  const targets = toolAxes();
+  if (!targets.length) return;
+  setEditing(true);
+  const states = targets.map(a => stateOf(a.id));
+  pushUndo(states.length === 1 ? states[0] : { group: states });
+  for (const a of targets) op(a.actions, a.id);
+  selected.clear(); targets.forEach(a => edited(a.id));
+}
+const setActions = (arr, list) => arr.splice(0, arr.length, ...list.sort((x, y) => x.at - y.at));
+// The actions in the span become one per action of the stroke in it, following it.
 function followStroke() {
   if (curId === MAIN) return;
   const r = timeRange(), src = L0.filter(a => inRange(r, a));
   if (!src.length) return;
-  setEditing(true); snapshot();
-  const keep = acts.filter(a => !inRange(r, a));
-  acts.splice(0, acts.length, ...[...keep, ...src.map(a => ({ at: a.at, pos: followed(curId, a) }))].sort((a, b) => a.at - b.at));
-  selected.clear(); edited();
+  onAxes((arr, id) => setActions(arr, [...arr.filter(a => !inRange(r, a)), ...src.map(a => ({ at: a.at, pos: followed(id, a) }))]));
 }
-// The actions of the current axis in the span become a hold at 50: two points, at its start and its end.
+// The actions in the span become a hold at 50: two points, at its start and its end.
 function neutralize() {
   if (curId === MAIN) return;
   const r = timeRange();
   const t0 = Math.round(r.t0), t1 = isFinite(r.t1) ? Math.round(r.t1) - (r.last ? 0 : 1) : Math.round(duration());
-  setEditing(true); snapshot();
-  const keep = acts.filter(a => !inRange(r, a)), hold = [{ at: t0, pos: 50 }];
-  if (t1 > t0) hold.push({ at: t1, pos: 50 });
-  acts.splice(0, acts.length, ...[...keep, ...hold].sort((a, b) => a.at - b.at));
-  selected.clear(); edited();
+  onAxes(arr => {
+    const hold = [{ at: t0, pos: 50 }];
+    if (t1 > t0) hold.push({ at: t1, pos: 50 });
+    setActions(arr, [...arr.filter(a => !inRange(r, a)), ...hold]);
+  });
 }
-// An action of the current axis at every action time of the stroke in the span that has none, where the axis is there
-// already (nothing moves): a flat run, kept as its two ends, gets the points of the strokes back to be dragged.
+// An action at every action time of the stroke in the span that has none, where the axis is there already (nothing
+// moves): a flat run, kept as its two ends, gets the points of the strokes back to be dragged.
 function fillMain() {
   if (curId === MAIN) return;
-  const r = timeRange(), have = new Set(acts.map(a => a.at));
-  const add = L0.filter(a => inRange(r, a) && !have.has(a.at)).map(a => ({ at: a.at, pos: Math.round(posAt(acts, a.at) ?? 50) }));
-  if (!add.length) return;
-  setEditing(true); snapshot();
-  acts.splice(0, acts.length, ...[...acts, ...add].sort((a, b) => a.at - b.at));
-  edited();
+  const r = timeRange(), missing = arr => { const have = new Set(arr.map(a => a.at)); return L0.filter(a => inRange(r, a) && !have.has(a.at)); };
+  if (!toolAxes().some(a => missing(a.actions).length)) return;  // nothing to add is not an edit
+  onAxes(arr => setActions(arr, [...arr, ...missing(arr).map(a => ({ at: a.at, pos: Math.round(posAt(arr, a.at) ?? 50) }))]));
+}
+// The scene playing, upside down on the axis (100 - position): each axis has its own flip, no mark is kept for it.
+function flipAxisScene(sc) {
+  const k = sceneList.indexOf(sc), r = { t0: sc.at, t1: k + 1 < sceneList.length ? sceneList[k + 1].at : Infinity, last: false };
+  if (!toolAxes().some(a => a.actions.some(p => inRange(r, p)))) { notice(T("preview.js.flip_empty")); return; }
+  onAxes(arr => { for (const p of arr) if (inRange(r, p)) p.pos = 100 - p.pos; });
+  notice(T("preview.js.axis_flipped", { i: sc.i }));
 }
 // Copy and paste between axes: the points of the current axis in the span (any axis, the main one too) are kept, and
 // pasting puts them on another axis over the same span of time, replacing that axis's points there.
@@ -1065,10 +1113,7 @@ function copySpan() {
 }
 function pasteSpan() {
   if (!clip || curId === MAIN) return;
-  setEditing(true); snapshot();
-  const keep = acts.filter(a => !inRange(clip.r, a));
-  acts.splice(0, acts.length, ...[...keep, ...clip.pts.map(a => ({ at: a.at, pos: a.pos }))].sort((a, b) => a.at - b.at));
-  selected.clear(); edited();
+  onAxes(arr => setActions(arr, [...arr.filter(a => !inRange(clip.r, a)), ...clip.pts.map(a => ({ at: a.at, pos: a.pos }))]));
 }
 // Back to the automatic axis (the 產生 tab): the hand-made one is dropped when the script is saved.
 function relinkAxis() {
@@ -1472,6 +1517,7 @@ def player_html(
     regions: dict[int, dict] | None = None,
     axes: dict[str, Funscript] | None = None,
     manual_axes: set[str] | None = None,
+    rest_spans: list[tuple[float, float]] | None = None,
     axis_follow: dict[str, tuple[float, str]] | None = None,
     auto_axes: list[str] | None = None,
     editable: bool = True,
@@ -1509,6 +1555,7 @@ def player_html(
         "catalog": [{"id": a, "label": axis_label(a)} for a in AXIS_IDS[1:]],  # every axis a script can have
         "axis_follow": {a: {"gain": g, "follow": f} for a, (g, f) in follow.items()},
         "axis_auto": auto_axes is not None,
+        "rest": [[round(a), round(b)] for a, b in (rest_spans or [])],  # the scenes held at 50 on the derived axes
         "auto_axes": list(auto_axes or []),
         "strip_px": AXIS_STRIP_PX,
         "fps": fps or 30.0,

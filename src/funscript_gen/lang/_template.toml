@@ -858,6 +858,9 @@ name = ""
 # zh-TW: 這個鏡頭沒有動作點可以反轉
 # en: This scene has no actions to flip
 "preview.js.flip_empty" = ""
+# zh-TW: 鏡頭 {i}：已上下顛倒（只有目前選的軸）
+# en: Scene {i}: turned upside down (the chosen axes only)
+"preview.js.axis_flipped" = ""
 # zh-TW: 無法儲存：找不到頁面的儲存按鈕
 # en: Cannot save: the page's save button was not found
 "preview.js.save_failed" = ""
@@ -2008,6 +2011,12 @@ name = ""
 # zh-TW: 把複製的動作點貼到這個軸同一段時間，換掉這段原有的點（不能貼到主軸；會開啟編輯；Ctrl+Z 復原）
 # en: Put the copied points on this axis over the same span of time, replacing the points it has there (not on the main axis; turns editing on; Ctrl+Z undoes)
 "preview.pastespan_title" = ""
+# zh-TW: 所有其他軸
+# en: All other axes
+"preview.link" = ""
+# zh-TW: 勾選時，跟隨、歸中、補點、貼上與「反轉此鏡頭」（<k>V</k>，在其他軸上只上下顛倒該軸的這個鏡頭）同時作用在所有的其他軸，一次 Ctrl+Z 一起復原；沒勾選時只作用在目前的軸
+# en: When ticked, follow, neutral, add points, paste and flip scene (<k>V</k>; on another axis it turns only that axis's scene upside down) work on all the other axes at once, undone together by one Ctrl+Z; unticked, only on the current axis
+"preview.link_title" = ""
 # zh-TW: 恢復自動
 # en: Restore auto
 "preview.relink" = ""
@@ -2017,8 +2026,8 @@ name = ""
 # zh-TW: 切換軸：<k>1</k>–<k>9</k>（第幾個軸）或點軸列的名稱；上面的編輯工具都作用於目前的軸
 # en: Switch axis: <k>1</k>–<k>9</k> (the nth axis) or click a strip's name; the editing tools above work on the current axis
 "preview.help.axes" = ""
-# zh-TW: 其他軸：<k>F</k> 跟隨主軸、<k>C</k> 歸中、<k>G</k> 補上主軸的點（目前鏡頭或選取的範圍）、<k>Ctrl+C</k>／<k>Ctrl+V</k> 把這段的點複製到另一個軸
-# en: Other axes: <k>F</k> follow the stroke, <k>C</k> neutral, <k>G</k> add the stroke's points (the scene playing or the selected span), <k>Ctrl+C</k>/<k>Ctrl+V</k> copy that span's points to another axis
+# zh-TW: 其他軸：<k>F</k> 跟隨主軸、<k>C</k> 歸中、<k>G</k> 補上主軸的點（目前鏡頭或選取的範圍）、<k>Ctrl+C</k>／<k>Ctrl+V</k> 把這段的點複製到另一個軸、<k>V</k> 在其他軸上只上下顛倒該軸的這個鏡頭；勾選「所有其他軸」時這些工具同時作用在所有其他軸
+# en: Other axes: <k>F</k> follow the stroke, <k>C</k> neutral, <k>G</k> add the stroke's points (the scene playing or the selected span), <k>Ctrl+C</k>/<k>Ctrl+V</k> copy that span's points to another axis, <k>V</k> on another axis turns only that axis's scene upside down; with “All other axes” ticked the tools work on every other axis at once
 "preview.help.axis_tools" = ""
 # zh-TW: 其他軸新增、拖曳單一個點時，時間會貼齊主軸的動作點（淡色直線）；按住 <k>Alt</k> 不貼齊。存檔時沒有動的連續點只留頭尾
 # en: On another axis, new points and a single dragged point snap in time to the stroke's actions (the faint lines); hold <k>Alt</k> to move freely. Saving keeps only the two ends of a run of points that do not move

@@ -1068,3 +1068,20 @@ def test_axes_edited_by_hand_go_on_to_the_next_run(tmp_path, monkeypatch):
         again = press(first, **changes)
         assert set(again.axis_manual) == {"R2"} and again.axis_manual["R2"] is first.axis_manual["R2"]
         assert any("R2" in line for line in again.lines)
+
+
+def test_an_axis_added_in_the_player_to_a_script_with_only_the_main_axis_is_saved(tmp_path, monkeypatch):
+    from funscript_gen import webui as ui
+    from funscript_gen.export.funscript import Action, Funscript
+
+    monkeypatch.setattr(ui, "OUTPUT_DIR", tmp_path)
+    script = Funscript([Action(100, 20), Action(500, 90), Action(1100, 20), Action(1500, 90)])
+    job = ui.PreviewJob(tmp_path / "v.mp4", script, None, [0.0], [2000.0], 20, 90, "v")
+    from funscript_gen.preview import player_html
+
+    assert '"axes":[]' in player_html("/media/x", script, editable=True)  # (the axis box is there for every editing player)
+    added = [[100, 40], [500, 10], [1100, 40], [1500, 10]]
+    files = _view(ui.edit_save(ui.EditSession(job), 0.0, False, json.dumps({"axes": {"R2": added}})))["out"]
+    by_name = {Path(f).name: Funscript.load(f) for f in files}
+    assert [(a.at, a.pos) for a in by_name["v.pitch.funscript"].actions] == [(100, 40), (500, 10), (1100, 40), (1500, 10)]
+    assert [a.pos for a in by_name["v.funscript"].actions] == [20, 90, 20, 90]

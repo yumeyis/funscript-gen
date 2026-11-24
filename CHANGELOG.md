@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-24 — 多軸播放器的其餘功能（commit: `Finish the multi-axis player: linked tools, per-axis flip, axes for one-axis scripts, live derived axes`）
+- 目的：把多軸編輯的後續工作做完。
+- 修改：`preview.py` 加「所有其他軸」連動與群組復原、其他軸的鏡頭反轉、編輯播放器可新增軸、俯仰／前後在瀏覽器中即時重算；`webui.py` 帶入休息鏡頭；語言包、README（中英）與測試同步。
+- 驗證：`uv run pytest` 全過；無頭 Chromium 確認各項操作與復原。
+
 ## 2026-11-24 — 播放器的軸之間複製貼上（commit: `Add copy and paste of a span between axes in the player`）
 - 目的：多軸編輯的後續工作之一。
 - 修改：`preview.py` 加 `Ctrl+C`／`Ctrl+V` 與其他軸工具列的按鈕，語言包、README（中英）、播放器測試同步。

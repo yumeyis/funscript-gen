@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import gradio as gr
 
-from funscript_gen.axes import (MERGED_DIR, axis_path, derive_axes, download_files, enabled, follow_table, merged_path,
+from funscript_gen.axes import (MERGED_DIR, rest_spans, axis_path, derive_axes, download_files, enabled, follow_table, merged_path,
                                 save_both, simplify)
 from funscript_gen.batch import VIDEO_SUFFIXES
 from funscript_gen.devices import DeviceError
@@ -661,7 +661,7 @@ def preview(video: Path, script: Funscript, reference: Funscript | None = None, 
             unsure: list[int] | None = None, manual_axes: set[str] | None = None,
             opts: PipelineOptions | None = None, auto: bool = False, editable: bool = False,
             scene_info: dict[int, dict[str, str]] | None = None, flip_range: tuple[int, int] | None = None,
-            can_rescene: bool = False) -> str:
+            can_rescene: bool = False, rest_spans: list[tuple[float, float]] | None = None) -> str:
     """The player for `script` and its other axes. `auto`: the axes come from the 產生 tab, where the ones not edited
     by hand are derived again at every save (`opts` are its settings, `manual_axes` the axes edited by hand); without
     it (files loaded in the 編輯 tab) every axis is the user's own file. `editable`: the 編輯 tab's player, with the
@@ -673,7 +673,7 @@ def preview(video: Path, script: Funscript, reference: Funscript | None = None, 
     opts = opts or PipelineOptions()
     doc = player_html(register_media(video), script, reference, fps=fps, scene_list=scene_list,
                       start_ms=start_ms, play=play, checks=checks, unsure=unsure, regions=regions, axes=axes,
-                      manual_axes=manual_axes, axis_follow=follow_table(opts),
+                      manual_axes=manual_axes, axis_follow=follow_table(opts), rest_spans=rest_spans,
                       auto_axes=[a for a, _ in enabled(opts)] if auto else None, editable=editable,
                       scene_info=scene_info, flip_range=flip_range, can_rescene=can_rescene)
     if editable:
@@ -1070,7 +1070,7 @@ def job_outputs(job: Job, start_ms: float = 0.0, play: bool = False):
     fig = plot_result(job.result, job.reference)
     player = preview(job.video, script, job.reference, job.scene_list(), start_ms, play, suspects,
                      scene_regions(job.result.plans), axes=axes, unsure=unsure, manual_axes=set(job.axis_manual),
-                     opts=job.opts, auto=True)
+                     opts=job.opts, auto=True, rest_spans=rest_spans(job.result.plans))
     merged = [str(p) for p in written if p.parent.name == MERGED_DIR]
     job.shown = job.revision
     return ([str(p) for p in written if p.parent.name != MERGED_DIR], "\n\n".join(lines), fig,
@@ -1227,7 +1227,8 @@ class EditSession:
             return preview(job.video, self.script, job.reference, job.scene_list(), t_ms, play,
                            possibly_inverted(job.result), scene_regions(job.result.plans), axes=self.axes,
                            unsure=unsure_scenes(job.result), manual_axes=set(job.axis_manual), opts=job.opts,
-                           auto=True, editable=True, scene_info=self.scene_info(), flip_range=self.flip_range)
+                           auto=True, editable=True, scene_info=self.scene_info(), flip_range=self.flip_range,
+                           rest_spans=rest_spans(job.result.plans))
         return preview(job.video, job.script, job.reference, job.scene_list(), t_ms, play, axes=job.axes,
                        editable=True, scene_info=self.scene_info(), flip_range=self.flip_range,
                        can_rescene=self.can_rescene)
