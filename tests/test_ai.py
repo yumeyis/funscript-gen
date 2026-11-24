@@ -155,6 +155,41 @@ def test_choice_probs_continue_the_answer_and_cache(tmp_path):
     assert choice_shares({"a": 0.5, "b": 0.5}, ("ab", "ac", "b")) == {"ab": 0.0, "ac": 0.0, "b": 0.5}
 
 
+def test_choice_probs_tries_other_json_layouts_and_never_caches_zeros(tmp_path):
+    from funscript_gen.ai.openai_compat import JSON_LAYOUTS, answer_prefix
+    from funscript_gen.ai.prompts import FocusAnalysis
+    from funscript_gen.ai.base import ProviderError
+
+    answer = FocusAnalysis(apparent_minor=False, target_visible=True, frames=[], contact_part="hand",
+                           focus_roi=None, shaft_base=None, shaft_tip=None, confidence=0.9)
+    prefixes = [answer_prefix(answer, "contact_part", i) for i in range(len(JSON_LAYOUTS))]
+    assert len(set(prefixes)) == len(JSON_LAYOUTS)
+    seen: list[str] = []
+
+    def make(good_layout):
+        def create(**kw):
+            prefix = kw["messages"][-1]["content"]
+            seen.append(prefix)
+            token = "hand" if good_layout is not None and prefix == prefixes[good_layout] else "\n"
+            tokens = [SimpleNamespace(token=token, logprob=float(np.log(0.9)))]
+            return SimpleNamespace(choices=[SimpleNamespace(logprobs=SimpleNamespace(
+                content=[SimpleNamespace(token=token, top_logprobs=tokens)]))])
+        return create
+
+    p = OpenAICompatProvider("http://x/v1", "k", "m", cache=ResponseCache(tmp_path), retries=0)
+    p.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=make(1))))
+    assert p.choice_probs(_images(), "prompt", FocusAnalysis, answer, "contact_part")["hand"] == pytest.approx(0.9)
+    assert seen == prefixes[:2]
+
+    seen.clear()
+    p.cache = ResponseCache(tmp_path / "other")
+    p.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=make(None))))
+    with pytest.raises(ProviderError):
+        p.choice_probs(_images(), "prompt", FocusAnalysis, answer, "contact_part")
+    assert seen == prefixes
+    assert not list((tmp_path / "other").glob("*.json"))
+
+
 def test_cache_damaged_file_is_a_miss_and_put_leaves_no_temp_files(tmp_path):
     cache = ResponseCache(tmp_path)
     key = ResponseCache.key("m", "p", {}, [])

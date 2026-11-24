@@ -1029,3 +1029,42 @@ def test_the_preview_tab_simplifies_the_axes_it_edited_and_leaves_the_others_as_
     assert [(a.at, a.pos) for a in by_name["v.pitch.funscript"].actions] == [(0, 50), (200, 50), (300, 70), (500, 70)]
     assert [(a.at, a.pos) for a in by_name["v.roll.funscript"].actions] == [(t, 50) for t in range(0, 1000, 100)]
     assert [a.pos for a in by_name["v.funscript"].actions] == [20, 90, 20, 90]
+
+
+def test_settings_cache_status_and_clear(tmp_path, monkeypatch):
+    from funscript_gen import webui
+    from funscript_gen import cache
+
+    (tmp_path / "ai").mkdir()
+    (tmp_path / "ai" / "a.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "b.npz").write_bytes(b"x" * 10)
+    monkeypatch.setattr(cache, "root", lambda: tmp_path)
+    monkeypatch.setattr(cache, "usage", lambda base=None, _u=cache.usage: _u(tmp_path))
+    monkeypatch.setattr(cache, "clear", lambda names, older_than_days=None, base=None, _c=cache.clear: _c(names, older_than_days, tmp_path))
+    assert "2" in webui.cache_status()
+    message, status = webui.clear_cache()
+    assert "2" in message and not list(tmp_path.rglob("*.json")) and not list(tmp_path.rglob("*.npz"))
+    assert "0" in status
+
+
+def test_axes_edited_by_hand_go_on_to_the_next_run(tmp_path, monkeypatch):
+    from test_parallel import _clip
+
+    from funscript_gen import webui as ui
+
+    monkeypatch.setattr(ui, "OUTPUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(ui, "_cleanup_file", tmp_path / "cleanup.json")
+    _clip(tmp_path / "c.mp4", seconds=3.0)
+    form = {n: ui.BY_NAME[n].default for n in ui.FORM_NAMES} | {"use_ai": False, "asym_audio": False, "flow_workers": 1}
+
+    def press(previous, **changes):
+        values = [(form | changes)[n] for n in ui.FORM_NAMES]
+        return ui.run(str(tmp_path / "c.mp4"), "", None, previous, *values, progress=lambda *a, **k: None)[-2]
+
+    first = press(None)
+    first.axis_manual["R2"] = ui.hand_edited(first.result.funscript, [])
+    for changes in ({}, {"invert": True}):  # the same settings (render only) and other ones
+        again = press(first, **changes)
+        assert set(again.axis_manual) == {"R2"} and again.axis_manual["R2"] is first.axis_manual["R2"]
+        assert any("R2" in line for line in again.lines)

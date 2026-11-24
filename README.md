@@ -289,7 +289,7 @@ uv run funscript-gen compare reference.funscript video.funscript
 # Send a few frames to the AI and see what it decides (writes an image with the regions marked, out/ai-check.jpg)
 uv run funscript-gen ai-check video.mp4 --at 60
 
-# Caches (the AI's answers, the part boxes, the videos' content hashes): see how big they are, and clear them (downloaded models are left alone; asking the AI again costs its time and the answers may differ slightly)
+# Caches (the AI's answers, the part boxes, the videos' content hashes; the Settings tab of the web UI has a clear button too): see how big they are, and clear them (downloaded models are left alone; asking the AI again costs its time and the answers may differ slightly)
 uv run funscript-gen cache info
 uv run funscript-gen cache clear parts --older-than 30
 
@@ -381,7 +381,7 @@ The CLI messages, the web UI, the desktop app and the preview player come in Tra
 - **Optical flow cannot follow pictures without texture** (a plain background); large plain areas in animation may have a similar problem (not verified).
 - **Full strokes are set by the big motions of the whole video**: when the whole video has only small motion, use `--gain` to make it smaller.
 - **Multi-axis output is experimental; only pitch, surge and twist can be derived from the stroke** (`--pitch`, `--surge`, `--twist`): sway and the other axes are not output, and a derived axis is only as right as the stroke's direction. Roll (`--roll`) looks at the picture: it measures how many degrees the penis's axis has turned from the scene's initial axis, only where the penis stays in sight and the stroke direction is clear (about a third of the strokes' time has an angle, the rest is 50; the last measured value holds for 3 seconds before it goes back to 50); the points per degree, the sign and the accuracy are unverified (not compared with hand-made scripts). Twist goes where this program sees small strokes; authors often twist where this program writes big strokes, so it often lands in other places than in a hand-made script; `--twist-shallow 100` twists on every stroke.
-- **An axis edited by hand is kept for this result only**: generating again drops it (like manual edits of the main axis); scene flips work on the main axis only, so a manual axis does not flip with it, while derived axes are recomputed as usual.
+- **An axis edited by hand is kept when the same video is generated again** (the main axis' hand-edited points are not: they depend on the settings that made them); scene flips work on the main axis only, so a manual axis does not flip with it, while derived axes are recomputed as usual.
 - **Scene splitting only detects hard cuts**; fades and dissolves may not be detected, and a long shot's chunk boundaries may have fewer actions.
 
 **AI**

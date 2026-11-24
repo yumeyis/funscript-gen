@@ -1066,6 +1066,7 @@ function switchAxis(id) {
   const a = axisInfo.find(x => x.id === id);
   if (!a || id === curId) return;
   curId = id; acts = a.actions;
+  try { localStorage.setItem("funscript-gen-axis", id); } catch (_) {}  // a rebuilt player (save, flip) opens on it again
   selected.clear(); scaled = null; band = null; drag = null; barDrag = null;  // a selection belongs to its axis
   layoutStrips(); syncAxisUI();
 }
@@ -1206,6 +1207,7 @@ for (const [id, f] of [["scaledown", () => scaleScene(false)], ["scaleup", () =>
   b.addEventListener("click", () => { f(); b.blur(); });  // keep the space key for play / pause
 }
 try { const r = parseFloat(localStorage.getItem("funscript-gen-rate")); if (RATES.includes(r)) setRate(r); } catch (_) {}
+try { const id = localStorage.getItem("funscript-gen-axis"); if (id && id !== MAIN) switchAxis(id); } catch (_) {}
 // Volume and mute, kept for the next player the same way (a new <video> starts at full volume).
 try {
   const v = parseFloat(localStorage.getItem("funscript-gen-volume"));

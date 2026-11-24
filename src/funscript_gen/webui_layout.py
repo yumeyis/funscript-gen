@@ -253,7 +253,7 @@ def build() -> gr.Blocks:
         EDIT_VIEW, fetch_models, FORM_NAMES, gen_refresh, LANG_KEY, load_last_form,
         LOCAL_FILES, ollama_mode_choices, ollama_status, open_batch_job, open_output_dir, output_list_html,
         output_status, output_store, pick_language, player_js, preview_cancel, preview_video_uploaded,
-        refresh_outputs, remember_form, remember_settings_tab, restore_form, run, run_batch_ui, run_ollama, save_beside,
+        cache_status, clear_cache, refresh_outputs, remember_form, remember_settings_tab, restore_form, run, run_batch_ui, run_ollama, save_beside,
         save_last_form, save_retention, save_settings, SCRIPT_SUFFIXES, toggle_reference,
         tool_cleared, tool_headers, tool_inspect, tool_run, tool_where_changed, translated_components, typed,
         ui, _ai_status, _last_file, _translated, _url_placeholder,
@@ -552,6 +552,8 @@ def build() -> gr.Blocks:
                         out_save = ui(gr.Button, value=L("web.set.save_retention"), variant="primary")
                         out_expire = ui(gr.Button, value=L("web.set.delete_expired"), variant="stop", size="sm")
                     set_out_msg = gr.Markdown()
+                    cache_info = gr.Markdown(cache_status)
+                    cache_clear_btn = ui(gr.Button, value=L("web.set.clear_cache"), variant="stop", size="sm")
 
         if LOCAL_FILES:
             inbox = gr.Textbox(visible="hidden", elem_id="fg-inbox")  # where UI_JS puts the files dropped on the window
@@ -574,6 +576,7 @@ def build() -> gr.Blocks:
         out_listing = [out_status, set_out_status, out_list]
         out_save.click(save_retention, inputs=out_days, outputs=[set_out_msg, *out_listing])
         out_expire.click(delete_expired, inputs=out_days, outputs=[set_out_msg, *out_listing])
+        cache_clear_btn.click(clear_cache, outputs=[set_out_msg, cache_info])
         out_refresh.click(refresh_outputs, outputs=out_listing)
         out_tab.select(refresh_outputs, outputs=out_listing)
         out_clear.click(lambda: ask_clear(True), outputs=out_confirm_row)

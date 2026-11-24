@@ -319,6 +319,22 @@ def clear_outputs():
     return (_deleted(output_store().purge(None)), *refresh_outputs(), gr.update(visible=False))
 
 
+def cache_status() -> str:
+    from funscript_gen import cache
+
+    rows = [u for u in cache.usage() if u.clearable]
+    return t("web.set.cache_status", folder=cache.root(), files=sum(u.files for u in rows),
+             size=human_size(sum(u.size for u in rows)))
+
+
+def clear_cache():
+    from funscript_gen import cache
+
+    files, size = cache.clear(list(cache.CLEARABLE))
+    return (t("web.set.cache_cleared", files=files, size=human_size(size), time=time.strftime('%H:%M:%S')),
+            cache_status())
+
+
 def ask_clear(show: bool):
     return gr.update(visible=show)
 
@@ -1615,6 +1631,13 @@ def run(video_path, local_path, reference_file, previous, *values, progress=None
     if kept:
         lines.append(t("web.run.flips_kept", list=", ".join(map(str, sorted(kept)))))
     job = Job(video, result, opts, out_path, reference, lines, manual=kept, copy_to=copy_to, local=local is not None)
+    # the axes edited by hand belong to the video, not to the settings: they go on to the new run (the main axis'
+    # edited points cannot, they sit on the positions of the settings that made them)
+    if isinstance(previous, Job) and previous.axis_manual and (
+            analysis is not None or previous.result.analysis.same_video(video)):
+        job.axis_manual = dict(previous.axis_manual)
+        lines.append(t("web.run.axes_carried", axes=t("sep.list").join(
+            a for a in multiaxis.AXIS_IDS[1:] if a in job.axis_manual)))
     return (*job_outputs(job), job, gr.update())
 
 

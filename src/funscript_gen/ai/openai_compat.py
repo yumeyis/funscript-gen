@@ -35,11 +35,16 @@ def _extract_json(text: str) -> str:
     return m.group(0) if m else text
 
 
-def answer_prefix(answer: BaseModel, field: str) -> str:
-    """The answer's JSON up to the opening quote of `field`'s value, laid out as the model writes it (guided decoding
-    indents by 2), so the model can be asked to continue from there."""
-    text = json.dumps(answer.model_dump(mode="json"), indent=2, ensure_ascii=False)
-    head = f'"{field}": "'
+# How a guided-decoding engine may lay the JSON out: indented by 2 (vLLM), compact, or Python's default spacing.
+JSON_LAYOUTS: tuple[dict, ...] = ({"indent": 2}, {"separators": (",", ":")}, {})
+
+
+def answer_prefix(answer: BaseModel, field: str, layout: int = 0) -> str:
+    """The answer's JSON up to the opening quote of `field`'s value, laid out as the model writes it (`JSON_LAYOUTS`;
+    the first is vLLM's), so the model can be asked to continue from there."""
+    text = json.dumps(answer.model_dump(mode="json"), ensure_ascii=False, **JSON_LAYOUTS[layout])
+    colon = ":" if JSON_LAYOUTS[layout].get("separators") else ": "
+    head = f'"{field}"{colon}"'
     return text[:text.index(head) + len(head)]
 
 
@@ -116,24 +121,31 @@ class OpenAICompatProvider:
         probabilities are summed per value. Conditioned on the answer's earlier fields, so its own value comes first.
         Needs a server that continues an assistant message and returns logprobs (vLLM)."""
         choices = get_args(schema.model_fields[field].annotation)
-        prefix = answer_prefix(answer, field)
         jpegs = [encode_jpeg(li.image, self.image_max_side) for li in images]
-        key = ResponseCache.key(self.model, f"{prompt}\0{prefix}", schema.model_json_schema(), jpegs)
+        key = ResponseCache.key(self.model, f"{prompt}\0{answer_prefix(answer, field)}", schema.model_json_schema(), jpegs)
         cached = self.cache.get(key)
         if cached is not None:
             return cached
         last_error: Exception | None = None
-        for attempt in range(self.retries + 1):
+        layout = 0
+        for attempt in range(self.retries + 1 + len(JSON_LAYOUTS)):
             try:
-                top = self._next_token(images, jpegs, prompt, prefix)
+                top = self._next_token(images, jpegs, prompt, answer_prefix(answer, field, layout))
             except TransientError as e:
                 last_error = e.__cause__ or e
                 time.sleep(min(2**attempt, 8))
                 continue
             probs = choice_shares(top, choices)
+            if sum(probs.values()) <= 0:
+                # none of the top tokens starts a choice: the server lays its JSON out differently; try the next layout
+                last_error = ProviderError(f"no token started a value of {field} (JSON layout {layout})")
+                if layout + 1 < len(JSON_LAYOUTS):
+                    layout += 1
+                    continue
+                break
             self.cache.put(key, probs)
             return probs
-        raise ProviderError(f"request failed after {self.retries + 1} attempts: {last_error}")
+        raise ProviderError(f"could not read the probabilities of {field}: {last_error}")
 
     def _content(self, images: list[LabeledImage], jpegs: list[bytes], prompt: str) -> list[dict]:
         content: list[dict] = []

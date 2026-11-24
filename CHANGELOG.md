@@ -2,6 +2,11 @@
 
 每次修改的摘要，新的在最上面；仍有效的決策與最近的開發紀錄在 [PLAN.md](PLAN.md)，2026-11-08 以前的完整數字在 [docs/archive/PLAN-archive.md](docs/archive/PLAN-archive.md)。`## vX.Y.Z — 日期` 標記一個發布的版本，包含它以下到上一個版本標題之間的條目（版本規則見 [DEVELOPMENT.md](DEVELOPMENT.md#版本與發布)）。v1.0.0 以前的條目記的 commit 標題屬於未公開的開發歷史，公開的儲存庫從 v1.0.0 開始。
 
+## 2026-11-24 — 後續工作的幾項小修（commit: `Fix small follow-ups: choice_probs layouts, cache button, kept manual axes`）
+- 目的：清掉後續工作清單中範圍明確的項目。
+- 修改：`choice_probs` 對不同 JSON 排版有後備且不再快取全 0；Web UI 設定頁加快取清除；同一支影片重新產生時保留手動軸；播放器重建後留在同一個軸；mypy 納入四個模組。
+- 驗證：`uv run pytest` 全過；不影響輸出，沒有跑驗證分數。
+
 ## 2026-11-24 — 整理開發文件並列出後續工作（commit: `Archive finished reviews and old log, rewrite the follow-up list`）
 - 目的：PLAN.md 超過 1000 行，大半是已做完的審視與舊紀錄；使用者要求封存用不到的部分並列出還沒做的事。
 - 修改：四次審視與 2026-11-09 至 11-17 的開發紀錄移到 `docs/archive/PLAN-archive.md`，已實作的多軸編輯設計移到 `docs/archive/`；PLAN 的「尚未完成的後續工作」依需要的條件分組重寫；DEVELOPMENT 修正腳本路徑。

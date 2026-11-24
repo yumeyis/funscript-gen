@@ -63,6 +63,7 @@ def align_chunks(plans: list[ScenePlan], opts: PipelineOptions) -> None:
                 sim = _cosine(plans[k].sign_pattern, plans[ref].sign_pattern)
                 if sim <= -opts.chunk_align_similarity:
                     plan = plans[k]
+                    assert plan.sign_pattern is not None and plan.flow_position is not None  # _cosine needed both
                     plan.sign_pattern = -plan.sign_pattern
                     t, x = plan.flow_position
                     plan.flow_position = (t, -x)
@@ -112,7 +113,7 @@ def flip_by_asymmetry(
         heard = [(plan.audio_sign, plan.scene.end_ms - plan.scene.start_ms) for plan, _ in group
                  if plan.audio_sign is not None]
         audio = out * sum(a * d for a, d in heard) / sum(d for _, d in heard) if heard else None
-        asym = out * sum(plan.asym * n for plan, n in group) / strokes if strokes else 0.0
+        asym = out * sum((plan.asym or 0.0) * n for plan, n in group) / strokes if strokes else 0.0
         # the lower threshold unless the sound says keep: 1 up to onsets evenly spread (0), 0 from +asym_audio_min
         audio_share = 1.0 - min(1.0, max(0.0, audio) / opts.asym_audio_min) \
             if (opts.asym_audio and audio is not None and opts.asym_audio_min > 0) else 0.0
@@ -135,8 +136,9 @@ def flip_by_asymmetry(
                 plan.asym_hint = True
                 plan.note = tr("sep.note").join(filter(None, [plan.note, note]))
                 continue
+            assert plan.flow_position is not None
             t, x = plan.flow_position
-            plan.flow_position, plan.asym, plan.asym_flipped = (t, -x), -plan.asym, True
+            plan.flow_position, plan.asym, plan.asym_flipped = (t, -x), -(plan.asym or 0.0), True
             if plan.audio_sign is not None:
                 plan.audio_sign = -plan.audio_sign
             if plan.sign_pattern is not None:
@@ -166,7 +168,7 @@ def flip_by_parts(plans: list[ScenePlan], opts: PipelineOptions, error: str | No
         if got is not None:
             times, boxes, size = got
             dist, edge = penis_vulva_distance(boxes, size)
-            if edge < opts.part_max_edge:
+            if edge < opts.part_max_edge and plan.flow_position is not None:
                 t, x = plan.flow_position
                 r = distance_sign(np.array(times), dist, t, x, opts.part_fps, opts.part_min_cover)
                 if r is not None:
@@ -193,6 +195,7 @@ def flip_by_parts(plans: list[ScenePlan], opts: PipelineOptions, error: str | No
                 plan.note = tr("sep.note").join(filter(None, [plan.note, tr("pipe.part_agrees", part_sign=format(val, "+.2f"))]))
             continue
         for plan in group:
+            assert plan.flow_position is not None
             t, x = plan.flow_position
             val = plan.part_sign if (plan.part_sign is not None and abs(plan.part_sign) >= opts.part_sign_threshold) else ps
             plan.flow_position, plan.part_flipped = (t, -x), True

@@ -255,7 +255,8 @@ def penis_box(parts: tuple | None, p: RollParams = DEFAULT_PARAMS, window: tuple
              for f, ti in zip(boxes, times) if window[0] <= ti <= window[1] and any(b[1] == "penis" for b in f)]
     if not found:
         return None
-    return tuple(float(v) for v in np.median(np.asarray(found, float), axis=0)), (int(size[0]), int(size[1]))
+    x0, y0, x1, y1 = (float(v) for v in np.median(np.asarray(found, float), axis=0))
+    return (x0, y0, x1, y1), (int(size[0]), int(size[1]))
 
 
 def box_line(box: tuple[float, float, float, float], size: tuple[int, int], tilt: float,

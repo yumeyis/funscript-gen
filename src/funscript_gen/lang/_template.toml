@@ -1736,6 +1736,15 @@ name = ""
 # zh-TW: 立即刪除過期的輸出
 # en: Delete expired outputs now
 "web.set.delete_expired" = ""
+# zh-TW: 清除快取（AI 回答、部位框）
+# en: Clear the cache (AI answers, part boxes)
+"web.set.clear_cache" = ""
+# zh-TW: 快取資料夾 {folder}：{files} 個檔案，{size}。清除後 AI 的回答與部位框會在下次分析時重新產生（AI 要重新呼叫，較慢）。
+# en: Cache folder {folder}: {files} files, {size}. After clearing, the AI answers and part boxes are made again by the next analysis (the AI is called again, which is slower).
+"web.set.cache_status" = ""
+# zh-TW: 已清除快取：{files} 個檔案，{size}（{time}）
+# en: Cache cleared: {files} files, {size} ({time})
+"web.set.cache_cleared" = ""
 # zh-TW: 已套用設定組「{preset}」（{time}）
 # en: Applied the preset “{preset}” ({time})
 "web.gen.preset_applied" = ""
@@ -2025,3 +2034,6 @@ name = ""
 # zh-TW: 手動編輯過的軸：{axes}。它們固定下來，不再由主軸推算，鏡頭反轉也不會動它們；播放器選到該軸後按「恢復自動」可以改回自動。
 # en: Axes edited by hand: {axes}. They stay as they are, are no longer derived from the stroke, and scene flips do not touch them; select the axis in the player and press “Restore auto” to derive it again.
 "web.run.axes_manual" = ""
+# zh-TW: 沿用上次手動編輯過的軸：{axes}（同一支影片；主軸手動編輯的點隨設定而變，不沿用）
+# en: Kept the axes edited by hand last time: {axes} (same video; the main axis' hand-edited points depend on the settings and are not kept)
+"web.run.axes_carried" = ""
