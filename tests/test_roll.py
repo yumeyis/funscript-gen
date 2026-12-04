@@ -1,6 +1,7 @@
 """The roll axis (R1): how far the penis's axis has rotated in the picture from the scene's initial axis."""
 
 import dataclasses
+import re
 
 import numpy as np
 import pytest
@@ -904,5 +905,6 @@ def test_the_cli_has_the_roll_dead_band_flag():
     from funscript_gen.cli import app
 
     for command in ("generate", "render"):
-        out = " ".join(CliRunner().invoke(app, [command, "--help"], terminal_width=200).output.split())
+        raw = CliRunner().invoke(app, [command, "--help"], terminal_width=200).output
+        out = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", raw).split())  # CI's terminal colours the option names
         assert "--roll-deadband" in out and "--roll-gain" in out

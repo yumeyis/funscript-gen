@@ -1,6 +1,7 @@
 """The axes derived from the stroke (pitch, surge, twist): the formulas, the range and rest scenes, the files written."""
 
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -261,8 +262,8 @@ def test_the_web_ui_writes_and_offers_the_axes(tmp_path, monkeypatch):
     out = ui.run(None, str(video), None, None, *values, progress=lambda *a, **k: None)
     files, job = out[0], out[-2]
     # one file per axis and the merged one are offered together, the merged one under the main file's name
-    assert [p.rsplit("/", 1)[-1] for p in files] == ["clip.funscript", "clip.pitch.funscript"]
-    assert [p.rsplit("/", 2)[-2:] for p in out[5]] == [["merged", "clip.funscript"]]
+    assert [Path(p).name for p in files] == ["clip.funscript", "clip.pitch.funscript"]
+    assert [list(Path(p).parts[-2:]) for p in out[5]] == [["merged", "clip.funscript"]]
     assert (tmp_path / "videos" / "clip.pitch.funscript").exists() and "R2" in out[4]  # beside the video; in the player
     assert not (tmp_path / "videos" / "merged").exists()  # beside the video it would be the main file's name
     ui.flip_job_scene(job, job.result.plans[0].scene.index); ui.EditSession(job).write()  # the axis is derived from the script as it is saved

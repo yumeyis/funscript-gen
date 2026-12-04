@@ -9,6 +9,11 @@
 - Windows 版關閉視窗後 10 秒內結束程序（看門狗）。
 - 驗證與研究：新增 dev3／holdout3 兩組共 184 段驗證素材；多項實驗（方向排序器、循環位置圖、VN1–VN6 等）結果淨負或無效，未採用，紀錄在 PLAN。偵測規則與預設值和 v1.1.0 相同。
 
+## 2026-12-04 — 修正 CI 上兩個測試的環境差異（commit: `Fix two tests that failed on CI`）
+- 目的：v1.2.0 的 Release commit 在 CI 上失敗：Linux 的 `--help` 輸出帶顏色碼，Windows 的路徑分隔符是反斜線。
+- 修改：`tests/test_roll.py` 比對前去掉顏色碼，`tests/test_axes.py` 改用 `Path` 取檔名；程式沒有改。
+- 驗證：`uv run pytest` 584 項通過。
+
 ## 2026-11-24 — mypy 涵蓋 pipeline 與 Web UI（commit: `Type-check pipeline and the web UI with mypy`）
 - 目的：清掉後續工作中的型態檢查項目。
 - 修改：`pipeline.py`、`webui.py`、`webui_layout.py` 的欄位型態與 Optional 判斷（行為不變），`pyproject.toml` 的檢查範圍加入這三個檔案。
