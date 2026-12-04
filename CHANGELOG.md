@@ -11,7 +11,7 @@
 
 ## 2026-12-04 — 修正 CI 上兩個測試的環境差異（commit: `Fix two tests that failed on CI`）
 - 目的：v1.2.0 的 Release commit 在 CI 上失敗：Linux 的 `--help` 輸出帶顏色碼，Windows 的路徑分隔符是反斜線。
-- 修改：`tests/test_roll.py` 比對前去掉顏色碼，`tests/test_axes.py` 改用 `Path` 取檔名；程式沒有改。
+- 修改：`tests/test_roll.py` 比對前去掉顏色碼，`tests/test_axes.py`、`tests/test_webui.py` 改用 `Path` 比對路徑；程式沒有改。
 - 驗證：`uv run pytest` 584 項通過。
 
 ## 2026-11-24 — mypy 涵蓋 pipeline 與 Web UI（commit: `Type-check pipeline and the web UI with mypy`）

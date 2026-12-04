@@ -915,7 +915,7 @@ def test_without_hand_made_axes_the_files_are_what_derive_axes_makes(tmp_path):
     other.mkdir()
     save_both(job.result.funscript, derive_axes(job.result.funscript, job.result.plans, job.opts), other / "clip.funscript")
     files = sorted(p.relative_to(job.out_path.parent) for p in job.out_path.parent.rglob("*.funscript"))
-    assert [str(f) for f in files] == ["clip.funscript", "clip.pitch.funscript", "merged/clip.funscript"]
+    assert [Path(f).as_posix() for f in files] == ["clip.funscript", "clip.pitch.funscript", "merged/clip.funscript"]
     for f in files:
         assert (job.out_path.parent / f).read_bytes() == (other / f).read_bytes()
 
